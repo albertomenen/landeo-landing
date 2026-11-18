@@ -2,6 +2,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { applicationEmailFromInstructions, domainFromUrl, emailApplicationRules, EMAIL_IN_TEXT_PATTERN, plainText, uniqueStrings } from "../_shared/application-email.ts";
 import { hackerNewsJobs } from "../_shared/hackernews-jobs.ts";
 import { json } from "../_shared/http.ts";
+import {
+  spainTopTechAshbyBoards,
+  spainTopTechGreenhouseBoards,
+  spainTopTechLeverBoards,
+} from "../_shared/spain-top-tech-boards.ts";
 
 type NormalizedJob = {
   source:
@@ -157,6 +162,18 @@ const required = (name: string) => {
   if (!value) throw new Error(`Falta el secreto ${name}`);
   return value;
 };
+
+type Board = { token: string; company: string; domain: string; remote?: boolean; regional?: boolean; spainTopTech?: boolean };
+
+// Without `boards` a source loads its original list, as before. With `boards`
+// it loads the named ones, which may include the Spain top tech boards: those
+// only ever run from their own cron shards, so no single call fetches them all.
+function selectBoards(original: readonly Board[], extra: readonly Board[], requested: Set<string> | null): Board[] {
+  if (!requested) return [...original];
+  return [...original, ...extra].filter((board) => requested.has(board.token.toLowerCase()));
+}
+
+const boardFlag = (board: Board) => board.spainTopTech ? { spain_top_tech: true } : {};
 
 const dictionaryValue = (value: unknown) => {
   if (typeof value === "string") return value;
@@ -423,9 +440,7 @@ async function greenhouseJobs(
       effectiveBoards.add(token);
     }
   }
-  const selectedBoards = effectiveBoards
-    ? greenhouseBoards.filter((board) => effectiveBoards.has(board.token))
-    : greenhouseBoards;
+  const selectedBoards = selectBoards(greenhouseBoards, spainTopTechGreenhouseBoards, effectiveBoards);
   const results = await Promise.allSettled(
     selectedBoards.map(async (board) => {
       const response = await fetch(
@@ -516,6 +531,7 @@ async function greenhouseJobs(
               market_country: boardMarket(location, (board as { remote?: boolean }).remote === true, (board as { regional?: boolean }).regional === true),
               // Remote-first employers rank higher in the feed (see featuredScore).
               ...((board as { remote?: boolean }).remote === true ? { top_company: true } : {}),
+              ...boardFlag(board),
             },
             target: {
               mode: provider ? "browser" : "external",
@@ -576,13 +592,13 @@ async function closeMissingBoardJobs(
   return staleIds.length;
 }
 
-async function leverJobs(): Promise<NormalizedJob[]> {
+async function leverJobs(requestedBoards: Set<string> | null = null): Promise<NormalizedJob[]> {
   leverLoadedBoards = new Set();
   const results = await Promise.allSettled(
-    leverBoards.map(async (board) => {
+    selectBoards(leverBoards, spainTopTechLeverBoards, requestedBoards).map(async (board) => {
       const response = await fetch(
         `https://api.lever.co/v0/postings/${board.token}?mode=json`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
       );
       if (!response.ok) {
         throw new Error(`Lever ${board.token} respondió ${response.status}`);
@@ -612,8 +628,10 @@ async function leverJobs(): Promise<NormalizedJob[]> {
       }>;
       return payload
         .filter((job) =>
-          targetMarket(
+          boardMarket(
             `${job.categories?.location ?? ""} ${job.country ?? ""}`,
+            false,
+            board.regional === true,
           )
         )
         .slice(0, 150)
@@ -668,6 +686,7 @@ async function leverJobs(): Promise<NormalizedJob[]> {
               salary_interval: job.salaryRange?.interval ?? "year",
               salary_source: job.salaryRange ? "employer" : null,
               market_country: targetMarket(`${location} ${job.country ?? ""}`),
+              ...boardFlag(board),
             },
             target: {
               mode: applyUrl ? "browser" : "external",
@@ -708,10 +727,10 @@ function ashbyMarket(
   return isOpenRemote(text) ? "REMOTE" : null;
 }
 
-async function ashbyJobs(): Promise<NormalizedJob[]> {
+async function ashbyJobs(requestedBoards: Set<string> | null = null): Promise<NormalizedJob[]> {
   ashbyLoadedBoards = new Set();
   const results = await Promise.allSettled(
-    ashbyBoards.map(async (board) => {
+    selectBoards(ashbyBoards, spainTopTechAshbyBoards, requestedBoards).map(async (board) => {
       const response = await fetch(
         `https://api.ashbyhq.com/posting-api/job-board/${board.token}`,
         { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
@@ -778,6 +797,7 @@ async function ashbyJobs(): Promise<NormalizedJob[]> {
               verified_source: "ashby_public_posting_api",
               market_country: market,
               ...((board as { remote?: boolean }).remote === true ? { top_company: true } : {}),
+              ...boardFlag(board),
             },
             target: {
               mode: "external",
@@ -1937,22 +1957,30 @@ Deno.serve(async (request) => {
     const requestedSources = Array.isArray(payload.sources)
       ? new Set(payload.sources.map((source) => source.toLowerCase()))
       : null;
-    const requestedGreenhouseBoards = Array.isArray(payload.boards)
-      ? new Set(payload.boards.map((board) => board.toLowerCase()))
+    // `boards` narrows Greenhouse, Lever and Ashby; a token must belong to one
+    // of the requested sources (all three when `sources` is omitted).
+    const requestedBoards = Array.isArray(payload.boards)
+      ? new Set(payload.boards.map((board) => String(board).toLowerCase()))
       : null;
-    if (requestedGreenhouseBoards) {
+    const requestedGreenhouseBoards = requestedBoards;
+    if (requestedBoards) {
+      const boardSources: Array<[string, readonly Board[]]> = [
+        ["greenhouse", [...greenhouseBoards, ...spainTopTechGreenhouseBoards]],
+        ["lever", [...leverBoards, ...spainTopTechLeverBoards]],
+        ["ashby", [...ashbyBoards, ...spainTopTechAshbyBoards]],
+      ];
       const knownBoards = new Set<string>(
-        greenhouseBoards.map((board) => board.token),
+        boardSources
+          .filter(([name]) => !requestedSources || requestedSources.has(name))
+          .flatMap(([, boards]) => boards.map((board) => board.token.toLowerCase())),
       );
-      const unknownBoards = [...requestedGreenhouseBoards].filter(
+      const unknownBoards = [...requestedBoards].filter(
         (board) => !knownBoards.has(board),
       );
       if (unknownBoards.length) {
         return json(
           {
-            error: `Boards de Greenhouse desconocidos: ${
-              unknownBoards.join(", ")
-            }`,
+            error: `Boards desconocidos: ${unknownBoards.join(", ")}`,
           },
           400,
         );
@@ -1965,11 +1993,11 @@ Deno.serve(async (request) => {
         name: "Greenhouse",
         load: () => greenhouseJobs(requestedGreenhouseBoards),
       },
-      { name: "Lever", load: leverJobs },
+      { name: "Lever", load: () => leverJobs(requestedBoards) },
       { name: "Remotive", load: remotiveJobs },
       { name: "Jobicy", load: jobicyJobs },
       { name: "HackerNews", load: () => hackerNewsJobs({ targetMarket, inferredSeniority }) as Promise<NormalizedJob[]> },
-      { name: "Ashby", load: ashbyJobs },
+      { name: "Ashby", load: () => ashbyJobs(requestedBoards) },
     ];
     if (Deno.env.get("RELIEFWEB_APP_NAME")) {
       sourceTasks.unshift({ name: "ReliefWeb", load: reliefWebJobs });
