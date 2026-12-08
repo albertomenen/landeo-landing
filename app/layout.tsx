@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import { headers } from "next/headers";
+import {experimentEnabled} from "../lib/onboarding-experiment";
 import {detectLandingLocale} from "../lib/locale";
 import GoogleAnalytics from "../components/GoogleAnalytics";
 import StripeCheckoutModal from "../components/StripeCheckoutModal";
@@ -26,5 +27,5 @@ export async function generateMetadata():Promise<Metadata>{
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale=detectLandingLocale(await headers());
   const analyticsId=process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID;
-  return <html lang={locale}><head><meta name="msvalidate.01" content="8817032EE0ED5D0365743F3506BDC91B"/></head><body className={geist.variable}>{children}<StripeCheckoutModal/><RouteTransition/><GoogleAnalytics measurementId={analyticsId} clarityId="yi6pc0lycq" locale={locale}/></body></html>;
+  return <html lang={locale}><head><meta name="msvalidate.01" content="8817032EE0ED5D0365743F3506BDC91B"/></head><body className={geist.variable}>{children}<StripeCheckoutModal/><RouteTransition/><GoogleAnalytics measurementId={analyticsId} clarityId="yi6pc0lycq" locale={locale} experimentActive={experimentEnabled()&&process.env.NODE_ENV!=="development"}/></body></html>;
 }

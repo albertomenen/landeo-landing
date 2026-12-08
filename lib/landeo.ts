@@ -354,13 +354,13 @@ async function snapshotFile(file:File,locale:"es"|"en"){
   catch{throw new Error(locale==="es"?"No hemos podido leer el archivo del CV. Descárgalo a tu dispositivo (no desde Drive o la nube) y vuelve a seleccionarlo.":"We couldn't read the CV file. Save it to your device (not cloud storage) and select it again.");}
 }
 
-export async function completeWebOnboarding(input:{answers:WebOnboardingAnswers;resume:File;locale:"es"|"en";onUploadAttempt?:(attempt:number)=>void;onStage?:(stage:OnboardingStage,attempt:number)=>void}){
-  input={...input,resume:await snapshotFile(input.resume,input.locale)};
+export async function completeWebOnboarding(input:{answers:WebOnboardingAnswers;resume:File|null;locale:"es"|"en";experimentDetails?:{country:string;workModes:string[];preferences:Record<string,unknown>};onUploadAttempt?:(attempt:number)=>void;onStage?:(stage:OnboardingStage,attempt:number)=>void}){
+  const resume=input.resume?await snapshotFile(input.resume,input.locale):null;
   const client=createSupabaseBrowserClient();
   const session:Awaited<ReturnType<typeof getResilientSession>>=await onboardingOperation("session",()=>getResilientSession(600),{locale:input.locale,attempts:1,timeoutMs:20_000,onAttempt:n=>input.onStage?.("session",n)});
   const user=session?.user;if(!user)throw new Error(input.locale==="es"?"Tu sesión ha caducado. Vuelve a iniciar sesión.":"Your session has expired. Please log in again.");
-  const {extension,contentType}=resumeFormat(input.resume,input.locale);
-  const cvPath=await reuseUploadedCv(input.resume,user.id,async()=>{
+  const cvPath=resume?await reuseUploadedCv(resume,user.id,async()=>{
+    const {extension,contentType}=resumeFormat(resume,input.locale);
     const path=`${user.id}/cv.${extension}`;
     try {
       await onboardingOperation("upload",async signal=>{
@@ -369,7 +369,7 @@ export async function completeWebOnboarding(input:{answers:WebOnboardingAnswers;
           accessToken:async()=>session!.access_token,
           global:{fetch:(url,options)=>fetch(url,{...options,signal})},
         });
-        const result=await uploader.storage.from("cvs").upload(path,input.resume,{contentType,upsert:true});
+        const result=await uploader.storage.from("cvs").upload(path,resume,{contentType,upsert:true});
         if(result.error)throw result.error;
       },{locale:input.locale,attempts:3,timeoutMs:30_000,onAttempt:n=>{input.onUploadAttempt?.(n);input.onStage?.("upload",n)}});
     } catch (reason) {
@@ -378,7 +378,7 @@ export async function completeWebOnboarding(input:{answers:WebOnboardingAnswers;
       // Some mobile networks intermittently block the cross-origin Storage request. The same-origin
       // fallback verifies the session and forwards the file to the same private Supabase bucket.
       await onboardingOperation("upload",async signal=>{
-        const form=new FormData();form.set("file",input.resume);
+        const form=new FormData();form.set("file",resume);
         const response=await fetch("/api/onboarding/cv-upload",{method:"POST",headers:{Authorization:`Bearer ${session!.access_token}`},body:form,signal});
         if(!response.ok){
           const detail=await response.json().catch(()=>({})) as {error?:string};
@@ -387,25 +387,27 @@ export async function completeWebOnboarding(input:{answers:WebOnboardingAnswers;
       },{locale:input.locale,attempts:2,timeoutMs:45_000,onAttempt:n=>{const attempt=3+n;input.onUploadAttempt?.(attempt);input.onStage?.("upload",attempt)}});
     }
     return path;
-  });
+  }):null;
   input.onUploadAttempt?.(0);
   const existing=await onboardingOperation("profile_read",async signal=>{
-    const{data,error}=await client.from("profiles").select("full_name,email,phone,universal_profile,privacy_consent_at,automatic_application_consent_at").eq("id",user.id).abortSignal(signal).maybeSingle();
+    const{data,error}=await client.from("profiles").select("full_name,email,phone,universal_profile,privacy_consent_at,automatic_application_consent_at,cv_path,onboarding_completed_at").eq("id",user.id).abortSignal(signal).maybeSingle();
     if(error)throw error;return data;
   },{locale:input.locale,onAttempt:n=>input.onStage?.("profile_read",n)});
+  if(input.experimentDetails&&existing?.onboarding_completed_at)return false;
   const metadataName=String(user.user_metadata?.full_name??user.user_metadata?.name??"");const fullName=existing?.full_name||metadataName;
   const experienceYears:Record<string,number>={internship:0,entry:0,junior:2,mid:4,senior:7,expert:10};
   const previous=(existing?.universal_profile as UniversalProfile|null)??defaultUniversal(user);
-  const targetCountry=input.answers.city.split(",").map(value=>value.trim()).filter(Boolean).at(-1)||(input.locale==="es"?"País seleccionado":"Selected country");
+  const targetCountry=input.experimentDetails?.country||input.answers.city.split(",").map(value=>value.trim()).filter(Boolean).at(-1)||(input.locale==="es"?"País seleccionado":"Selected country");
   const authorized=["citizen","permit"].includes(input.answers.workAuthorization);
   const visaRequirement=input.answers.workAuthorization==="sponsorship"?"Requires sponsorship":input.answers.workAuthorization==="unsure"?"Unknown":"No sponsorship required";
   const universal:UniversalProfile={...previous,city:input.answers.city,country:targetCountry,salaryCurrency:input.answers.currency,yearsExperience:experienceYears[input.answers.experience]??0,workAuthorizationCountries:authorized?[targetCountry]:[],visaRequirement,version:1};
-  const now=new Date().toISOString();const onboardingAnswers={...input.answers,promoCode:input.answers.promoCode.trim().toUpperCase(),locale:input.locale,completedFrom:"web",completedAt:now};
+  const now=new Date().toISOString();const onboardingAnswers={...input.answers,promoCode:input.answers.promoCode.trim().toUpperCase(),locale:input.locale,completedFrom:"web",completedAt:now,...(input.experimentDetails?{onboardingExperiment:"A",newPreferences:input.experimentDetails.preferences}:{})};
   await onboardingOperation("profile_save",async signal=>{
-    const{error}=await client.from("profiles").upsert({id:user.id,full_name:fullName,email:existing?.email||user.email||null,phone:existing?.phone||null,role:input.answers.specialtyLabels.join(", ")||input.answers.categoryLabel,location:input.answers.city,skills:input.answers.specialtyLabels,work_modes:input.answers.priorities.includes("remote")?["Remoto","Híbrido"]:[],min_salary:input.answers.salaryMin,max_salary:input.answers.salaryMax,cv_path:cvPath,universal_profile:universal,onboarding_answers:onboardingAnswers,onboarding_completed_at:now,updated_at:now},{onConflict:"id"}).abortSignal(signal);
+    const{error}=await client.from("profiles").upsert({id:user.id,full_name:fullName,email:existing?.email||user.email||null,phone:existing?.phone||null,role:input.answers.specialtyLabels.join(", ")||input.answers.categoryLabel,location:input.answers.city,skills:input.answers.specialtyLabels,work_modes:input.experimentDetails?.workModes??(input.answers.priorities.includes("remote")?["Remoto","Híbrido"]:[]),min_salary:input.answers.salaryMin,max_salary:input.answers.salaryMax,cv_path:cvPath??existing?.cv_path??null,universal_profile:universal,onboarding_answers:onboardingAnswers,onboarding_completed_at:now,updated_at:now},{onConflict:"id"}).abortSignal(signal);
     if(error)throw error;
   },{locale:input.locale,onAttempt:n=>input.onStage?.("profile_save",n)});
   clearDashboardCaches();
+  return true;
 }
 
 export function profileReadiness(profile:CandidateProfile|null){const u=profile?.universal;const checks=[Boolean(u?.firstName),Boolean(u?.lastName),Boolean(profile?.email),Boolean(profile?.phone),Boolean(u?.city),Boolean(u?.country),Boolean(profile?.cvPath),Boolean(u?.workAuthorizationCountries?.length),Boolean(u?.privacyConsent),Boolean(u?.automaticApplicationConsent)];return{ready:checks.every(Boolean),percentage:Math.round(checks.filter(Boolean).length/checks.length*100),missing:["nombre","apellidos","email","teléfono","ciudad","país","CV","permiso de trabajo","consentimiento de privacidad","autorización de candidatura"].filter((_,i)=>!checks[i])}}
@@ -451,6 +453,25 @@ export async function loadSavedJobs(){
   savedJobsCache.set(key,{expiresAt:Date.now()+DASHBOARD_CACHE_MS,value});return value;
 }
 
+/**
+ * GA client and session ids, so the Stripe webhook can attribute the purchase
+ * to this browser. Only read when the visitor accepted analytics.
+ */
+function analyticsIdentifiers():{gaClientId?:string;gaSessionId?:string}{
+  if(typeof window==="undefined")return {};
+  try{if(window.localStorage.getItem("landeo-analytics-consent")!=="granted")return {}}catch{return {}}
+  const cookies=Object.fromEntries(document.cookie.split("; ").map(pair=>{const at=pair.indexOf("=");return [pair.slice(0,at),pair.slice(at+1)]}));
+  // _ga = GA1.1.<random>.<timestamp>; the client id is the last two parts.
+  const gaClientId=cookies._ga?.split(".").slice(-2).join(".");
+  // _ga_<ID> = GS1.1.<session>.… (older) or GS2.1.s<session>$o… (newer).
+  const sessionCookie=Object.entries(cookies).find(([name])=>name.startsWith("_ga_"))?.[1]??"";
+  const gaSessionId=sessionCookie.match(/^GS2\.\d+\.s(\d+)/)?.[1]??sessionCookie.match(/^GS1\.\d+\.(\d+)/)?.[1];
+  return {
+    ...(gaClientId&&/^\d+\.\d+$/.test(gaClientId)?{gaClientId}:{}),
+    ...(gaSessionId?{gaSessionId}:{}),
+  };
+}
+
 export async function startStripe(action:"checkout"|"portal"="checkout",plan?:"starter"|"pro"|"sprint"){
   const client=createSupabaseBrowserClient();
   const storedPlan=typeof window!=="undefined"?window.localStorage.getItem("landeo-selected-plan"):null;
@@ -462,7 +483,7 @@ export async function startStripe(action:"checkout"|"portal"="checkout",plan?:"s
     const user=await currentUser();
     if(user){const{data}=await client.from("profiles").select("onboarding_answers").eq("id",user.id).maybeSingle();const answers=data?.onboarding_answers as Record<string,unknown>|null;promotionCode=typeof answers?.promoCode==="string"?answers.promoCode:""}
   }
-  const checkoutBody={action,promotionCode,plan:selectedPlan,locale,returnTo,embedded:action==="checkout"};
+  const checkoutBody={action,promotionCode,plan:selectedPlan,locale,returnTo,embedded:action==="checkout",...(action==="checkout"?analyticsIdentifiers():{})};
   // Dev only: on localhost, NEXT_PUBLIC_LOCAL_CHECKOUT_URL points at a local copy of the function that uses Stripe test keys.
   const localCheckout=process.env.NEXT_PUBLIC_LOCAL_CHECKOUT_URL;
   let data:{url?:string;clientSecret?:string;publishableKey?:string;message?:string}|null,error:unknown=null;

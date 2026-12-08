@@ -6,10 +6,12 @@ import {
   LazyMotion,
   MotionConfig,
   domAnimation,
+  animate,
   m,
 } from "motion/react";
 import Link from "./SafeLink";
 import { Brand } from "./Brand";
+import { OnboardingIcon } from "./OnboardingIcon";
 import { completeWebOnboarding } from "../lib/landeo";
 import { CvUploadError, resumeFormat } from "../lib/cv-upload";
 import { createSupabaseBrowserClient, getResilientSession } from "../lib/supabase/client";
@@ -91,6 +93,8 @@ const steps: Step[] = [
   "resume",
   "welcome",
 ];
+// Single-choice steps: tapping an option moves on, so Continue only shows once an answer exists (e.g. after going back).
+const autoAdvanceSteps = new Set<Step>(["search", "apps", "experience", "authorization", "goal", "deadline", "blocker", "outcome", "source"]);
 const initial: Answers = {
   search: "",
   priorities: [],
@@ -125,7 +129,7 @@ const choices = {
   search: make([
     [
       "yes",
-      "✓",
+      "target",
       "Sí, estoy buscando activamente",
       "Yes, I’m actively looking",
       "Quiero encontrar algo mejor cuanto antes.",
@@ -133,7 +137,7 @@ const choices = {
     ],
     [
       "open",
-      "◎",
+      "radar",
       "Estoy abierto a oportunidades",
       "I’m open to opportunities",
       "Cambiaría por la oportunidad adecuada.",
@@ -141,7 +145,7 @@ const choices = {
     ],
     [
       "no",
-      "○",
+      "compass",
       "No, solo estoy explorando",
       "No, I’m just exploring",
       "Quiero conocer mis opciones.",
@@ -149,24 +153,24 @@ const choices = {
     ],
   ]),
   priorities: make([
-    ["benefits", "✦", "Grandes beneficios", "Great benefits"],
-    ["flexibility", "◷", "Horario flexible", "Flexible hours"],
+    ["benefits", "gift", "Grandes beneficios", "Great benefits"],
+    ["flexibility", "clock", "Horario flexible", "Flexible hours"],
     [
       "startup",
-      "↗",
+      "rocket",
       "Startup con inversores top",
       "Cool startup backed by top investors",
     ],
-    ["salary", "$", "Mejor salario", "Better pay"],
-    ["remote", "⌂", "Trabajo remoto", "Remote work"],
-    ["growth", "↑", "Crecimiento profesional", "Career growth"],
-    ["culture", "♡", "Gran cultura", "Great culture"],
-    ["stability", "◇", "Estabilidad", "Stability"],
+    ["salary", "coins", "Mejor salario", "Better pay"],
+    ["remote", "home", "Trabajo remoto", "Remote work"],
+    ["growth", "trending", "Crecimiento profesional", "Career growth"],
+    ["culture", "heart", "Gran cultura", "Great culture"],
+    ["stability", "shield", "Estabilidad", "Stability"],
   ]),
   apps: make([
     [
       "yes",
-      "✓",
+      "check",
       "Sí",
       "Yes",
       "He probado LinkedIn, InfoJobs u otras.",
@@ -174,7 +178,7 @@ const choices = {
     ],
     [
       "no",
-      "○",
+      "sparkle",
       "No",
       "No",
       "Landeo será mi primera app de empleo.",
@@ -182,35 +186,35 @@ const choices = {
     ],
   ]),
   categories: make([
-    ["software", "</>", "Ingeniería de software", "Software engineering"],
-    ["healthcare", "+", "Salud", "Healthcare"],
-    ["consulting", "◇", "Consultoría", "Consulting"],
-    ["hr", "◎", "Recursos humanos", "Human resources"],
-    ["data", "▥", "Datos e IA", "Data & AI"],
-    ["product", "□", "Producto", "Product"],
-    ["design", "✦", "Diseño", "Design"],
-    ["marketing", "↗", "Marketing y ventas", "Marketing & sales"],
-    ["finance", "$", "Finanzas", "Finance"],
-    ["operations", "⚙", "Operaciones", "Operations"],
+    ["software", "code", "Ingeniería de software", "Software engineering"],
+    ["healthcare", "pulse", "Salud", "Healthcare"],
+    ["consulting", "briefcase", "Consultoría", "Consulting"],
+    ["hr", "users", "Recursos humanos", "Human resources"],
+    ["data", "chip", "Datos e IA", "Data & AI"],
+    ["product", "layers", "Producto", "Product"],
+    ["design", "pen", "Diseño", "Design"],
+    ["marketing", "megaphone", "Marketing y ventas", "Marketing & sales"],
+    ["finance", "chart", "Finanzas", "Finance"],
+    ["operations", "cog", "Operaciones", "Operations"],
   ]),
   experience: make([
-    ["internship", "◌", "Prácticas", "Internship"],
-    ["entry", "⌁", "Entry level y recién graduado", "Entry level & graduate"],
-    ["junior", "○", "Junior (1–2 años)", "Junior (1–2 years)"],
-    ["mid", "◎", "Mid level (3–5 años)", "Mid level (3–5 years)"],
-    ["senior", "✦", "Senior (6–9 años)", "Senior (6–9 years)"],
+    ["internship", "seed", "Prácticas", "Internship"],
+    ["entry", "graduation", "Entry level y recién graduado", "Entry level & graduate"],
+    ["junior", "level1", "Junior (1–2 años)", "Junior (1–2 years)"],
+    ["mid", "level2", "Mid level (3–5 años)", "Mid level (3–5 years)"],
+    ["senior", "star", "Senior (6–9 años)", "Senior (6–9 years)"],
     [
       "expert",
-      "♛",
+      "crown",
       "Expert y liderazgo (10+ años)",
       "Expert & leadership (10+ years)",
     ],
   ]),
   goals: make([
-    ["asap", "↯", "Conseguir empleo cuanto antes", "Land a job ASAP"],
-    ["money", "$", "Ganar más dinero", "Make more money"],
-    ["dream", "★", "Conseguir el trabajo de mis sueños", "Land my dream job"],
-    ["looking", "◎", "Solo estoy mirando", "Just looking"],
+    ["asap", "zap", "Conseguir empleo cuanto antes", "Land a job ASAP"],
+    ["money", "coins", "Ganar más dinero", "Make more money"],
+    ["dream", "star", "Conseguir el trabajo de mis sueños", "Land my dream job"],
+    ["looking", "eye", "Solo estoy mirando", "Just looking"],
   ]),
   deadlines: make([
     ["1-month", "1", "En 1 mes", "In 1 month"],
@@ -221,32 +225,32 @@ const choices = {
   blockers: make([
     [
       "volume",
-      "↗",
+      "send",
       "No envío suficientes candidaturas",
       "I’m not applying enough",
     ],
-    ["interviews", "◎", "No consigo entrevistas", "I can’t land interviews"],
-    ["not-ready", "◷", "Todavía no estoy preparado", "I’m not ready yet"],
-    ["offers", "◇", "Faltan buenas ofertas", "I can’t find great job offers"],
+    ["interviews", "message", "No consigo entrevistas", "I can’t land interviews"],
+    ["not-ready", "hourglass", "Todavía no estoy preparado", "I’m not ready yet"],
+    ["offers", "search", "Faltan buenas ofertas", "I can’t find great job offers"],
   ]),
   outcomes: make([
-    ["money", "$", "Ganar mucho más dinero", "Make a lot more money"],
-    ["family", "♡", "Apoyar a mi familia", "Support my family"],
+    ["money", "coins", "Ganar mucho más dinero", "Make a lot more money"],
+    ["family", "users", "Apoyar a mi familia", "Support my family"],
     [
       "exciting",
-      "✦",
+      "sparkle",
       "Encontrar un trabajo que me ilusione",
       "Find a job that excites me",
     ],
-    ["time", "◷", "Recuperar mi tiempo", "Get my time back"],
+    ["time", "hourglass", "Recuperar mi tiempo", "Get my time back"],
   ]),
   sources: make([
-    ["social", "#", "Redes sociales", "Social media"],
-    ["influencer", "▶", "Creador de contenido", "Influencer / creator"],
-    ["friend", "♡", "Amigo o compañero", "Friend or colleague"],
-    ["advertisement", "↗", "Anuncio", "Advertisement"],
-    ["search", "⌕", "Buscador", "Search engine"],
-    ["other", "…", "Otro", "Other"],
+    ["social", "hash", "Redes sociales", "Social media"],
+    ["influencer", "play", "Creador de contenido", "Influencer / creator"],
+    ["friend", "users", "Amigo o compañero", "Friend or colleague"],
+    ["advertisement", "megaphone", "Anuncio", "Advertisement"],
+    ["search", "search", "Buscador", "Search engine"],
+    ["other", "dots", "Otro", "Other"],
   ]),
 };
 
@@ -561,29 +565,29 @@ const authorizationChoices = (city: string, locale: Locale): Choice[] => {
     return make([
       [
         "citizen",
-        "✓",
+        "shield",
         eu ? "Tengo derecho a trabajar en la UE/EEE" : `Soy ciudadano o residente de ${country}`,
         "",
         eu ? "Ciudadanía o residencia que permite trabajar sin patrocinio." : "Puedo trabajar sin patrocinio de la empresa.",
         "",
       ],
-      ["permit", "▣", `Tengo un permiso de trabajo válido para ${country}`, "", "El permiso está vigente para este mercado.", ""],
-      ["sponsorship", "↗", "Necesito patrocinio de visado", "", "Priorizaremos empresas que puedan patrocinarlo.", ""],
-      ["unsure", "?", "No estoy seguro", "", "Podrás completarlo o corregirlo más adelante.", ""],
+      ["permit", "passport", `Tengo un permiso de trabajo válido para ${country}`, "", "El permiso está vigente para este mercado.", ""],
+      ["sponsorship", "globe", "Necesito patrocinio de visado", "", "Priorizaremos empresas que puedan patrocinarlo.", ""],
+      ["unsure", "help", "No estoy seguro", "", "Podrás completarlo o corregirlo más adelante.", ""],
     ]);
   }
   return make([
     [
       "citizen",
-      "✓",
+      "shield",
       "",
       eu ? "I have the right to work in the EU/EEA" : `I’m a citizen or resident of ${country}`,
       "",
       eu ? "Citizenship or residency lets me work without sponsorship." : "I can work without employer sponsorship.",
     ],
-    ["permit", "▣", "", `I have a valid work permit for ${country}`, "", "My permit is valid for this market."],
-    ["sponsorship", "↗", "", "I need visa sponsorship", "", "We’ll prioritize employers that can sponsor."],
-    ["unsure", "?", "", "I’m not sure", "", "You can complete or update this later."],
+    ["permit", "passport", "", `I have a valid work permit for ${country}`, "", "My permit is valid for this market."],
+    ["sponsorship", "globe", "", "I need visa sponsorship", "", "We’ll prioritize employers that can sponsor."],
+    ["unsure", "help", "", "I’m not sure", "", "You can complete or update this later."],
   ]);
 };
 const routeCompanies: Record<string, Array<[string, string, number]>> = {
@@ -632,6 +636,8 @@ const choiceListMotion = {
 const choiceMotion = {
   hidden: { opacity: 0, y: 12 },
   show: { opacity: 1, y: 0, transition: { duration: 0.24 } },
+  // Label so the drawn icon inside can react to the same hover.
+  hover: { y: -2 },
 };
 
 export default function Onboarding() {
@@ -664,6 +670,11 @@ export default function Onboarding() {
   useEffect(() => {
     let active = true;
     async function guardCompletedOnboarding() {
+      // Local-only visual preview (localhost + ?preview=1): skips the session check. Saving still needs a real session.
+      if (process.env.NODE_ENV !== "production" && window.location.hostname === "localhost" && new URLSearchParams(window.location.search).has("preview")) {
+        if (active) setCompletionChecked(true);
+        return;
+      }
       let redirecting = false;
       try {
         const client = createSupabaseBrowserClient();
@@ -790,6 +801,12 @@ export default function Onboarding() {
   }, [answers.city, cityOpen]);
   const setOne = (key: keyof Answers, value: string | number) =>
     setAnswers((a) => ({ ...a, [key]: value }));
+  // Single-choice steps advance by themselves; the short pause lets the selection register visually.
+  const [advanceRequest, setAdvanceRequest] = useState(0);
+  const chooseOne = (key: keyof Answers, value: string) => {
+    setOne(key, value);
+    setAdvanceRequest((count) => count + 1);
+  };
   const togglePriority = (id: string) =>
     setAnswers((a) => ({
       ...a,
@@ -893,6 +910,14 @@ export default function Onboarding() {
     trackProductEvent(`onboarding_step_${index + 1}_completed`, {step_number:index+1});
     moveTo(index + 1);
   };
+  const nextRef = useRef(next);
+  useEffect(() => { nextRef.current = next; });
+  useEffect(() => {
+    if (!advanceRequest) return;
+    // Runs after the answer is committed, so canContinue is current; a new tap restarts the pause.
+    const timer = window.setTimeout(() => nextRef.current(), 320);
+    return () => window.clearTimeout(timer);
+  }, [advanceRequest]);
   const finish = async () => {
     if (!resume || finishing.current) return;
     finishing.current=true;
@@ -957,7 +982,7 @@ export default function Onboarding() {
             type="button"
             key={item.id}
             variants={choiceMotion}
-            whileHover={{ y: -2 }}
+            whileHover="hover"
             whileTap={{ scale: 0.975 }}
             className={isSelected ? "selected" : ""}
             aria-pressed={isSelected}
@@ -970,7 +995,7 @@ export default function Onboarding() {
               }}
               transition={{ duration: 0.32 }}
             >
-              {isSelected ? "✓" : item.icon}
+              <OnboardingIcon name={item.icon} selected={isSelected} />
             </m.i>
             <span>
               <strong>{label(item, locale)}</strong>
@@ -1008,7 +1033,7 @@ export default function Onboarding() {
       renderChoices(
         choices.search,
         [answers.search],
-        (id) => setOne("search", id),
+        (id) => chooseOne("search", id),
         true,
       ),
     );
@@ -1026,7 +1051,7 @@ export default function Onboarding() {
       renderChoices(
         choices.apps,
         [answers.apps],
-        (id) => setOne("apps", id),
+        (id) => chooseOne("apps", id),
         true,
       ),
     );
@@ -1091,7 +1116,7 @@ export default function Onboarding() {
     body = question(
       "experience",
       renderChoices(choices.experience, [answers.experience], (id) =>
-        setOne("experience", id),
+        chooseOne("experience", id),
       ),
     );
   else if (step === "city")
@@ -1222,7 +1247,7 @@ export default function Onboarding() {
         {renderChoices(
           authorizationChoices(answers.city, locale),
           [answers.workAuthorization],
-          (id) => setOne("workAuthorization", id),
+          (id) => chooseOne("workAuthorization", id),
           true,
         )}
       </>
@@ -1239,7 +1264,7 @@ export default function Onboarding() {
       renderChoices(
         choices.goals,
         [answers.goal],
-        (id) => setOne("goal", id),
+        (id) => chooseOne("goal", id),
         true,
       ),
     );
@@ -1298,7 +1323,7 @@ export default function Onboarding() {
     body = question(
       "deadline",
       renderChoices(choices.deadlines, [answers.deadline], (id) =>
-        setOne("deadline", id),
+        chooseOne("deadline", id),
       ),
     );
   else if (step === "feasibility")
@@ -1318,7 +1343,7 @@ export default function Onboarding() {
       renderChoices(
         choices.blockers,
         [answers.blocker],
-        (id) => setOne("blocker", id),
+        (id) => chooseOne("blocker", id),
         true,
       ),
     );
@@ -1328,7 +1353,7 @@ export default function Onboarding() {
       renderChoices(
         choices.outcomes,
         [answers.outcome],
-        (id) => setOne("outcome", id),
+        (id) => chooseOne("outcome", id),
         true,
       ),
     );
@@ -1338,7 +1363,7 @@ export default function Onboarding() {
     body = question(
       "source",
       renderChoices(choices.sources, [answers.source], (id) =>
-        setOne("source", id),
+        chooseOne("source", id),
       ),
     );
   else if (step === "promo")
@@ -1606,7 +1631,7 @@ export default function Onboarding() {
                       {t.skip}
                     </m.button>
                   )}
-                  <m.button
+                  {!(autoAdvanceSteps.has(step) && !canContinue) && <m.button
                     type="button"
                     whileHover={canContinue ? { y: -2 } : {}}
                     whileTap={canContinue ? { scale: 0.97 } : {}}
@@ -1615,7 +1640,7 @@ export default function Onboarding() {
                     onClick={next}
                   >
                     {t.continue} →
-                  </m.button>
+                  </m.button>}
                 </div>
               )}
             </div>
@@ -1645,6 +1670,28 @@ export default function Onboarding() {
     </LazyMotion>
   );
 }
+
+/** Counts towards the new amount instead of swapping it. */
+function AnimatedMoney({ value, currency, locale }: { value: number; currency: string; locale: Locale }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const controls = animate(from.current, value, {
+      duration: 0.38,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (current) => setShown(Math.round(current / 500) * 500),
+    });
+    from.current = value;
+    return () => controls.stop();
+  }, [value]);
+  return <>{money(shown, currency, locale)}</>;
+}
+// Decorative bell curve behind the slider (not market data): bars inside the chosen range light up.
+const salaryBars = Array.from({ length: 28 }, (_, position) => {
+  const center = ((position + 0.5) / 28) * 300000;
+  const weight = Math.exp(-(Math.log(center / 60000) ** 2) / (2 * 0.5 ** 2));
+  return { center, height: 14 + 86 * weight };
+});
 
 function Salary({
   locale,
@@ -1684,25 +1731,31 @@ function Salary({
       <div className="salary-values">
         <div>
           <small>{t.minimum}</small>
-          <m.strong
-            key={`${answers.currency}-${min}`}
-            initial={{ opacity: 0, y: 7 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            {money(min, answers.currency, locale)}
-          </m.strong>
+          <strong>
+            <AnimatedMoney value={min} currency={answers.currency} locale={locale} />
+          </strong>
         </div>
         <span>—</span>
         <div>
           <small>{t.maximum}</small>
-          <m.strong
-            key={`${answers.currency}-${max}`}
-            initial={{ opacity: 0, y: 7 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            {money(max, answers.currency, locale)}
-          </m.strong>
+          <strong>
+            <AnimatedMoney value={max} currency={answers.currency} locale={locale} />
+          </strong>
         </div>
+      </div>
+      <div className="salary-histogram" aria-hidden="true">
+        {salaryBars.map((bar, position) => {
+          const inRange = bar.center >= min && bar.center <= max;
+          return (
+            <m.i
+              key={bar.center}
+              className={inRange ? "in-range" : ""}
+              initial={{ scaleY: 0 }}
+              animate={{ scaleY: (inRange ? bar.height : bar.height * 0.72) / 100 }}
+              transition={{ type: "spring", stiffness: 300, damping: 24, delay: position * 0.012 }}
+            />
+          );
+        })}
       </div>
       <div className="dual-range">
         <m.div

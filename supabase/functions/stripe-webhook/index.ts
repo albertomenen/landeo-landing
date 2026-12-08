@@ -111,6 +111,58 @@ async function syncSubscription(
   if (error) throw error;
 }
 
+const LANDEO_PLANS: Record<string, string> = {
+  starter: "Landeo Starter",
+  pro: "Landeo Pro",
+  sprint: "Landeo Sprint",
+};
+
+/**
+ * Sends the purchase to GA4 through the Measurement Protocol. Only Landeo
+ * sessions started with analytics consent carry metadata.ga_client_id, so
+ * sessions from other products on this Stripe account are ignored. Never
+ * throws: analytics must not make Stripe retry the webhook.
+ */
+async function sendGaPurchase(session: any) {
+  try {
+    const measurementId = Deno.env.get("GA_MEASUREMENT_ID");
+    const apiSecret = Deno.env.get("GA_API_SECRET");
+    const clientId = session.metadata?.ga_client_id;
+    const plan = session.metadata?.plan;
+    if (!measurementId || !apiSecret || !clientId || !LANDEO_PLANS[plan]) return;
+    if (Deno.env.get("STRIPE_SECRET_KEY")?.startsWith("sk_test_")) return;
+    const value = Number(session.amount_total ?? 0) / 100;
+    const currency = String(session.currency ?? "eur").toUpperCase();
+    const sessionId = Number(session.metadata?.ga_session_id);
+    const response = await fetch(
+      `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_id: clientId,
+          non_personalized_ads: true,
+          events: [{
+            name: "purchase",
+            params: {
+              transaction_id: session.id,
+              value,
+              currency,
+              plan,
+              ...(Number.isFinite(sessionId) && sessionId > 0 ? { session_id: sessionId } : {}),
+              engagement_time_msec: 1,
+              items: [{ item_id: plan, item_name: LANDEO_PLANS[plan], price: value, quantity: 1 }],
+            },
+          }],
+        }),
+      },
+    );
+    if (!response.ok) console.error("ga purchase failed", response.status);
+  } catch (error) {
+    console.error("ga purchase failed", error);
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ message: "Método no permitido." }, 405);
@@ -156,6 +208,10 @@ Deno.serve(async (request) => {
           userId,
         );
         await sendBillingConfirmation(admin,object,subscription);
+      }
+      // checkout.session.completed can arrive unpaid for delayed methods; those send it on async_payment_succeeded.
+      if (object.payment_status === "paid" || event.type === "checkout.session.async_payment_succeeded") {
+        await sendGaPurchase(object);
       }
     } else if (
       [

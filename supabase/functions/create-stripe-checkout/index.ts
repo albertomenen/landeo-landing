@@ -3,6 +3,7 @@ import { corsHeaders, json } from "../_shared/http.ts";
 import { hasActiveStripeSubscription } from "../_shared/subscription.ts";
 import {BILLING_POLICY_VERSION,billingPolicyText,stripeNoticeMessage} from "../_shared/billing-policy.ts";
 import {documents} from "../../../lib/legal-documents.ts";
+import {previewPlans} from "../../../lib/onboarding-preview-plans.ts";
 
 type Plan = "starter" | "pro" | "sprint";
 
@@ -83,7 +84,37 @@ async function stripeGet(path: string, query: URLSearchParams) {
   return payload;
 }
 
-Deno.serve(async (request) => {
+async function previewCheckout(request: Request, body: { plan?: Plan; locale?: "es" | "en" }) {
+  const origin = request.headers.get("Origin") ?? "";
+  if (Deno.env.get("LANDEO_LOCAL_CHECKOUT_PREVIEW") !== "1" ||
+      !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
+      !required("STRIPE_SECRET_KEY").startsWith("sk_test_")) {
+    return json({ message: "Checkout de prueba no disponible." }, 403);
+  }
+  const locale = body.locale === "en" ? "en" : "es";
+  const plan = previewPlans.find(item => item.id === selectedPlan(body.plan)) ?? previewPlans[1];
+  const plansUrl = `${origin}/onboarding-preview/plans?demo=1&lang=${locale}`;
+  const params = new URLSearchParams({
+    mode: "subscription",
+    locale,
+    "line_items[0][price_data][currency]": "eur",
+    "line_items[0][price_data][product_data][name]": `Landeo ${plan.name}`,
+    "line_items[0][price_data][unit_amount]": String(plan.cents),
+    "line_items[0][price_data][recurring][interval]": "month",
+    "line_items[0][price_data][recurring][interval_count]": String(plan.months),
+    "line_items[0][quantity]": "1",
+    success_url: `${origin}/onboarding-preview/welcome?lang=${locale}`,
+    cancel_url: plansUrl,
+  });
+  const session = await stripeRequest("/checkout/sessions", params);
+  if (!session.id?.startsWith("cs_test_") || !session.url) {
+    throw new Error("Stripe no devolvió una sesión de prueba.");
+  }
+  return json({ url: session.url });
+}
+
+const localPreviewEnabled = Deno.env.get("LANDEO_LOCAL_CHECKOUT_PREVIEW") === "1";
+Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -92,6 +123,18 @@ Deno.serve(async (request) => {
   }
 
   try {
+    const body = ((await request.json().catch(() => null)) ?? {}) as {
+      action?: "checkout" | "portal";
+      promotionCode?: string;
+      plan?: Plan;
+      locale?: "es" | "en";
+      embedded?: boolean;
+      returnTo?: string;
+      preview?: boolean;
+      gaClientId?: string;
+      gaSessionId?: string;
+    };
+    if (body.preview === true) return await previewCheckout(request, body);
     const authorization = request.headers.get("Authorization");
     if (!authorization) return json({ message: "Sesión no válida." }, 401);
 
@@ -107,14 +150,6 @@ Deno.serve(async (request) => {
       return json({ message: "Sesión no válida." }, 401);
     }
 
-    const body = await request.json().catch(() => ({})) as {
-      action?: "checkout" | "portal";
-      promotionCode?: string;
-      plan?: Plan;
-      locale?: "es" | "en";
-      embedded?: boolean;
-      returnTo?: string;
-    };
     const plan = selectedPlan(body.plan);
     // With a Stripe TEST key (local testing) the stored customer belongs to live mode, so it is ignored and
     // nothing test-related is written back to stripe_customers or checked against live subscriptions.
@@ -175,7 +210,7 @@ Deno.serve(async (request) => {
     params.set("client_reference_id", userData.user.id);
     params.set("line_items[0][price]", priceFor(plan));
     params.set("line_items[0][quantity]", "1");
-    params.set("locale", body.locale === "es" ? "es" : "en");
+    params.set("locale", locale);
     // Enabling Stripe Tax in the Dashboard does not opt individual Checkout
     // Sessions in. Stripe uses the billing address below to determine the
     // customer's tax location and carries the setting onto the subscription.
@@ -190,9 +225,9 @@ Deno.serve(async (request) => {
     const embedded = body.embedded === true && publishableKey.startsWith("pk_");
     if (embedded) {
       params.set("ui_mode", "embedded");
-      params.set("return_url", `${siteUrl}/app/jobs?checkout=success&session_id={CHECKOUT_SESSION_ID}`);
+      params.set("return_url", `${siteUrl}/app/jobs?checkout=success&lang=${locale}`);
     } else {
-      params.set("success_url", `${siteUrl}/app/jobs?checkout=success`);
+      params.set("success_url", `${siteUrl}/app/jobs?checkout=success&lang=${locale}`);
       params.set("cancel_url", safeReturnUrl(siteUrl, body.returnTo, "/pricing?checkout=cancelled"));
     }
     const promotionCode = String(body.promotionCode ?? "").trim().toUpperCase();
@@ -213,6 +248,13 @@ Deno.serve(async (request) => {
     params.set("metadata[application_limit]", limit);
     params.set("metadata[billing_acceptance_id]",acceptanceId);
     params.set("metadata[billing_policy_version]",BILLING_POLICY_VERSION);
+    // Lets the webhook send the purchase to GA for the browser that started it (only sent with analytics consent).
+    if (typeof body.gaClientId === "string" && /^\d{1,20}\.\d{1,20}$/.test(body.gaClientId)) {
+      params.set("metadata[ga_client_id]", body.gaClientId);
+      if (typeof body.gaSessionId === "string" && /^\d{1,20}$/.test(body.gaSessionId)) {
+        params.set("metadata[ga_session_id]", body.gaSessionId);
+      }
+    }
     params.set("custom_text[submit][message]",noticeMessage);
     params.set("subscription_data[metadata][supabase_user_id]", userData.user.id);
     params.set("subscription_data[metadata][plan]", plan);

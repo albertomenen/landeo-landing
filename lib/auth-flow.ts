@@ -32,6 +32,8 @@ export function safeAuthNext(value:string|null,fallback="/app/jobs"){
   return value?.startsWith("/")&&!value.startsWith("//")&&!/[\\\u0000-\u001f\u007f]/.test(value)?value:fallback;
 }
 export function authDestination(next:string,completed:boolean|null){
+  const destination=safeAuthNext(next);
+  if(process.env.NODE_ENV==="development"&&/^\/onboarding-preview\/plans(?:\?lang=(?:es|en))?$/.test(destination))return destination;
   if(completed===null)return "/app/jobs";
   if(!completed)return "/onboarding";
   return /^\/onboarding(?:[/?#]|$)/.test(next)?"/app/jobs":safeAuthNext(next);
@@ -49,7 +51,19 @@ export function authErrorCategory(value:unknown){
   if(/access_denied|disallowed_useragent/.test(text))return "access_denied";
   return "other";
 }
-export function readableAuthError(value:unknown){
+const englishAuthErrors:Record<string,string>={
+  expired:"The code or link has expired, is incorrect, or was already used. Check the latest email or request a new code.",
+  pkce:"We could not verify this link in this browser. Use the code from your latest email.",
+  rate_limited:"There have been several attempts in a row. Wait at least one minute before requesting another code.",
+  timeout:"This is taking longer than expected. Try again or request a new code.",
+  network:"We could not connect to the sign-in service. Check your internet connection and try again.",
+  account_missing:"We could not find an account for this email. Check the address or create an account.",
+  configuration:"This sign-in method is temporarily unavailable. You can continue with an email code.",
+  access_denied:"Sign-in was cancelled or blocked by the browser. Try Chrome or Safari, or use an email code.",
+};
+
+export function readableAuthError(value:unknown,locale:"es"|"en"="es"){
+  if(locale==="en")return englishAuthErrors[authErrorCategory(value)]??"We could not sign you in. Try again, request a new code, or contact support.";
   switch(authErrorCategory(value)){
     case "expired":return "El código o enlace ha caducado, es incorrecto o ya se ha utilizado. Comprueba el último correo o solicita uno nuevo.";
     case "pkce":return "No pudimos validar este enlace en este navegador. Introduce tu email y accede con el código del nuevo correo.";

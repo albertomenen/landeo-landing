@@ -14,6 +14,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import type { User } from "@supabase/supabase-js";
 import {
   AnimatePresence,
@@ -53,7 +54,9 @@ import {
 import { Brand } from "./Brand";
 import { GuidedCoverLetter } from "./GuidedCoverLetter";
 import { SupportChat } from "./SupportChat";
+import { OnboardingIcon } from "./OnboardingIcon";
 import { DashboardTour } from "./DashboardTour";
+import { CheckoutTourDemoView } from "./CheckoutTourDemoView";
 import { dashboardCopy, type DashboardLocale } from "../lib/dashboard-i18n";
 import { marketingDemoApplications, marketingDemoJobs } from "../lib/marketing-demo";
 import { applicationGuide, deliveryState, type DeliveryKey } from "../lib/application-guidance";
@@ -85,7 +88,7 @@ type IdentitySnapshot = {
 };
 type PaywallContext = {
   source: "apply" | "application_error";
-  capability?: Job["applyCapability"];
+  job: Pick<Job, "title" | "company" | "location" | "applyCapability">;
 };
 const viewFromPath = (pathname: string): ProductView | null => {
   if (pathname === "/app/jobs") return "jobs";
@@ -122,6 +125,28 @@ const nav = [
   },
   { id: "profile", href: "/app/profile", icon: "◎", labelKey: "profile" },
 ] as const;
+type UiIconName = (typeof nav)[number]["id"] | "pin" | "calendar" | "search" | "heart";
+const uiIconPaths: Record<UiIconName, string[]> = {
+  jobs: ["M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z", "M8.5 8V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2", "M3 13h18"],
+  "auto-apply": ["M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z"],
+  applications: ["M21 3 10.5 13.5", "M21 3l-6.5 18-4-7.5L3 9.5 21 3Z"],
+  "cover-letter": ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
+  saved: ["M12 20s-7.5-4.4-7.5-10.1A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 7.5 2.7C19.5 15.6 12 20 12 20Z"],
+  heart: ["M12 20s-7.5-4.4-7.5-10.1A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 7.5 2.7C19.5 15.6 12 20 12 20Z"],
+  notifications: ["M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8 2.5 8h-17S6 15.5 6 9Z", "M10.2 20.5a2 2 0 0 0 3.6 0"],
+  profile: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M4.5 20.5a7.5 7.5 0 0 1 15 0"],
+  pin: ["M12 21s6.5-5.6 6.5-11a6.5 6.5 0 0 0-13 0c0 5.4 6.5 11 6.5 11Z", "M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"],
+  calendar: ["M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z", "M8 3.5v4", "M16 3.5v4", "M4 10h16"],
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "m20 20-3.5-3.5"],
+};
+/** One drawn icon family for the dashboard: 24px grid, 1.75 stroke, round joins. */
+function UiIcon({ name, filled = false }: { name: UiIconName; filled?: boolean }) {
+  return (
+    <svg className="ui-icon" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {uiIconPaths[name].map((d) => <path key={d} d={d} />)}
+    </svg>
+  );
+}
 const mobileNavItems = nav.filter((item) => ["jobs", "auto-apply", "applications", "saved", "profile"].includes(item.id));
 const capabilityIcon = { automatic: "✓", assisted: "↗", external: "↗" };
 const matchReasonCopy: Record<DashboardLocale, Record<string, string>> = {
@@ -386,13 +411,21 @@ function ConfettiBurst() {
 export default function ProductApp({
   view,
   demo = false,
+  initialLocale,
+  checkoutTour = false,
+  paywallPreview = false,
 }: {
   view: ProductView;
   demo?: boolean;
+  initialLocale?: DashboardLocale;
+  checkoutTour?: boolean;
+  paywallPreview?: boolean;
 }) {
-  const [locale, setLocale] = useState<DashboardLocale>("es");
+  const [locale, setLocale] = useState<DashboardLocale>(initialLocale??"es");
   const [activeView, setActiveView] = useState<ProductView>(view);
   const [mobileNav, setMobileNav] = useState(false);
+  const [checkoutTourOpen, setCheckoutTourOpen] = useState(checkoutTour);
+  const trackedCheckoutReturn = useRef(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [pro, setPro] = useState(false);
@@ -473,29 +506,47 @@ export default function ProductApp({
   useEffect(() => {
     const stored = window.localStorage.getItem("landeo-locale");
     const nextLocale: DashboardLocale =
-      stored === "en" || stored === "es"
+      initialLocale ?? (stored === "en" || stored === "es"
         ? stored
         : navigator.language.toLowerCase().startsWith("es")
           ? "es"
-          : "en";
+          : "en");
     setLocale(nextLocale);
     document.documentElement.lang = nextLocale;
-  }, []);
+  }, [initialLocale]);
   useEffect(() => setActiveView(view), [view]);
+  useEffect(() => {
+    if (!checkoutTour || demo || trackedCheckoutReturn.current) return;
+    trackedCheckoutReturn.current = true;
+    let plan = "unknown";
+    try { plan = window.localStorage.getItem("landeo-selected-plan") || plan; } catch { /* Storage is optional. */ }
+    trackProductEvent("stripe_checkout_returned", { plan });
+  }, [checkoutTour, demo]);
+  const checkoutGuide = useMemo(() => ({
+    onStep(nextView: ProductView) {
+      setActiveView(nextView);
+      window.scrollTo(0, 0);
+    },
+    onFinish() {
+      setCheckoutTourOpen(false);
+      setActiveView("jobs");
+      if (!demo) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("checkout");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+      window.scrollTo(0, 0);
+      window.requestAnimationFrame(() => {
+        Array.from(document.querySelectorAll<HTMLElement>('[data-checkout-nav="jobs"]'))
+          .find(element => element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().right > 0)
+          ?.focus({preventScroll:true});
+      });
+    },
+  }), [demo]);
   useEffect(() => {
     if (demo) return;
     trackProductEvent("dashboard_viewed", { view: activeView });
   }, [activeView, demo]);
-  useEffect(() => {
-    if (demo) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("checkout") !== "success") return;
-    trackProductEvent("stripe_checkout_returned", {
-      plan: window.localStorage.getItem("landeo-selected-plan") || "unknown",
-    });
-    url.searchParams.delete("checkout");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [demo]);
   const [applicationTargetId, setApplicationTargetId] = useState<string | null>(null);
   useEffect(() => {
     setApplicationTargetId(new URLSearchParams(window.location.search).get("application"));
@@ -568,14 +619,18 @@ export default function ProductApp({
         pro={pro || demo}
         locale={locale}
         demo={demo}
-        tourReady={!identityLoading}
+        paywallPreview={demo && paywallPreview}
+        tourReady={!identityLoading && !checkoutTourOpen}
+        tourAutoStart={!checkoutTour}
         identityLoading={identityLoading}
         ensureIdentity={refreshIdentity}
       />
-    ) : activeView === "auto-apply" ? (
-      <AutoApplyView user={user} profile={profile} pro={pro} locale={locale} identityLoading={identityLoading} />
     ) : activeView === "applications" ? (
       <ApplicationsView user={user} locale={locale} demo={demo} targetId={applicationTargetId} onSelectApplication={clearApplicationTarget} />
+    ) : demo && checkoutTour ? (
+      <CheckoutTourDemoView view={activeView} locale={locale} />
+    ) : activeView === "auto-apply" && !demo ? (
+      <AutoApplyView user={user} profile={profile} pro={pro} locale={locale} identityLoading={identityLoading} />
     ) : demo ? (
       <DemoUnavailable locale={locale} />
     ) : activeView === "cover-letter" ? (
@@ -602,7 +657,7 @@ export default function ProductApp({
   return (
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
-        <div className={`app-frame ${demo ? "marketing-demo" : ""}`}>
+        <div className={`app-frame ${demo ? "marketing-demo" : ""}`} inert={checkoutTourOpen}>
           <m.aside
             className={`app-sidebar ${mobileNav ? "open" : ""}`}
             initial={{ opacity: 0 }}
@@ -646,6 +701,7 @@ export default function ProductApp({
                   }}
                   className={activeView === item.id ? "active" : ""}
                   data-tour={item.id === "applications" ? "applications-nav" : undefined}
+                  data-checkout-nav={item.id}
                 >
                   {activeView === item.id && (
                     <m.span
@@ -655,7 +711,7 @@ export default function ProductApp({
                       transition={{ delay: position * 0.015 }}
                     />
                   )}
-                  <i>{item.icon}</i>
+                  <i><UiIcon name={item.id} /></i>
                   <span>{t.nav[item.labelKey]}</span>
                 </Link>
               ))}
@@ -726,12 +782,23 @@ export default function ProductApp({
                 </button>
               </div>
               <span className="secure-note">{t.chrome.secure}</span>
+              <button
+                type="button"
+                className="sidebar-cookie-link"
+                onClick={() => {
+                  setMobileNav(false);
+                  window.dispatchEvent(new Event("landeo:cookie-settings"));
+                }}
+              >
+                {localized(locale, "Preferencias de cookies", "Cookie preferences")}
+              </button>
             </div>
           </m.aside>
           <div className="app-main">
             <header className="app-mobile-header">
               <m.button
                 aria-label={t.chrome.openMenu}
+                data-checkout-menu=""
                 whileTap={{ scale: 0.9 }}
                 onClick={() => setMobileNav(true)}
               >
@@ -773,6 +840,7 @@ export default function ProductApp({
                   navigateDashboard(event, item.id, item.href);
                 }}
                 data-tour={item.id === "applications" ? "applications-nav" : undefined}
+                data-checkout-nav={item.id}
                 className={
                   activeView === item.id ||
                   (activeView === "universal" && item.id === "profile")
@@ -788,7 +856,7 @@ export default function ProductApp({
                       : { y: 0, scale: 1 }
                   }
                 >
-                  {item.icon}
+                  <UiIcon name={item.id} />
                 </m.i>
                 <span>
                   {item.id === "applications"
@@ -802,6 +870,7 @@ export default function ProductApp({
           </nav>
           {user && !demo && <SupportChat key={user.id} locale={locale} />}
         </div>
+        {checkoutTourOpen && <DashboardTour locale={locale} enabled identityKey="guest" checkout={checkoutGuide} />}
       </MotionConfig>
     </LazyMotion>
   );
@@ -813,7 +882,9 @@ function JobsView({
   pro,
   locale,
   demo,
+  paywallPreview,
   tourReady,
+  tourAutoStart,
   identityLoading,
   ensureIdentity,
 }: {
@@ -822,7 +893,9 @@ function JobsView({
   pro: boolean;
   locale: DashboardLocale;
   demo: boolean;
+  paywallPreview: boolean;
   tourReady: boolean;
+  tourAutoStart: boolean;
   identityLoading: boolean;
   ensureIdentity: (source?: string) => Promise<IdentitySnapshot>;
 }) {
@@ -1068,7 +1141,7 @@ function JobsView({
       const message = error instanceof Error ? error.message : t.notices.applyError;
       if (/Pro|suscripci|pago/i.test(message)) {
         setApplicationFlow(null);
-        setPaywall({source:"application_error",capability:targetJob.applyCapability});
+        setPaywall({source:"application_error",job:targetJob});
       } else {
         setApplicationFlow((current) => current ? { ...current, phase: "error", error: message } : {
           job: targetJob,
@@ -1086,6 +1159,10 @@ function JobsView({
   const apply = useCallback(async () => {
     if (!job) return;
     if (demo) {
+      if (paywallPreview) {
+        setPaywall({source:"apply",job});
+        return;
+      }
       triggerConfetti();
       removeCurrent(1);
       return;
@@ -1093,7 +1170,7 @@ function JobsView({
     const identity = await verifiedIdentity("job_apply");
     if (!identity) return;
     if (!identity.pro) {
-      setPaywall({source:"apply",capability:job.applyCapability});
+      setPaywall({source:"apply",job});
       return;
     }
     const activeProfile = identity.profile;
@@ -1130,6 +1207,7 @@ function JobsView({
   }, [
     job,
     demo,
+    paywallPreview,
     locale,
     router,
     removeCurrent,
@@ -1219,7 +1297,7 @@ function JobsView({
             </button>
           </div>
           <label className="search-field">
-            <span>⌕</span>
+            <span><UiIcon name="search" /></span>
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -1468,7 +1546,7 @@ function JobsView({
                       save();
                     }}
                   >
-                    {savedJobIds.has(job.id) ? "♥" : "♡"}
+                    <UiIcon name="heart" filled={savedJobIds.has(job.id)} />
                   </button>
                 </div>
                 <div className="feed-badges">
@@ -1490,17 +1568,9 @@ function JobsView({
                 <h2>{job.title}</h2>
                 <p>{job.summary}</p>
                 <div className="job-meta">
-                  <span>⌖ {job.location}</span>
+                  <span><UiIcon name="pin" />{job.location}</span>
                   <span>
-                    ◫{" "}
-                    {job.workMode === "remote"
-                      ? t.jobs.remote
-                      : job.workMode === "hybrid"
-                        ? t.jobs.hybrid
-                        : t.jobs.onsite}
-                  </span>
-                  <span>
-                    ◷{" "}
+                    <UiIcon name="calendar" />
                     {new Intl.DateTimeFormat(locale, {
                       day: "numeric",
                       month: "short",
@@ -1720,7 +1790,6 @@ function JobsView({
                   <strong>{job.match}%</strong>
                   <span>{t.jobs.match}</span>
                 </div>
-                <small>{t.jobs.relevance}</small>
               </div>
               <div className="match-reasons">
                 <strong>{t.jobs.relevance}</strong>
@@ -1731,15 +1800,25 @@ function JobsView({
                   </p>
                 ))}
               </div>
-              <hr />
-              <h3>{t.jobs.about}</h3>
-              <p>{job.description}</p>
+              {job.description && job.description.trim() !== job.summary?.trim() && (
+                <>
+                  <h3>{t.jobs.about}</h3>
+                  <p>{job.description}</p>
+                </>
+              )}
               <h3>{t.jobs.information}</h3>
-              <ul>
-                <li>{job.contractType}</li>
-                <li>{job.seniority}</li>
-                <li>{job.applyProvider}</li>
-              </ul>
+              <dl className="detail-facts">
+                {([
+                  [localized(locale, "Jornada", "Schedule"), job.contractType],
+                  [localized(locale, "Nivel", "Level"), job.seniority],
+                  [localized(locale, "Canal", "Channel"), job.applyProvider],
+                ] as const).filter(([, value]) => Boolean(value)).map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
               <div className="detail-bottom">
                 <Link href={`/app/jobs/${job.id}`}>{t.jobs.fullDetails} →</Link>
                 <small>
@@ -1761,11 +1840,12 @@ function JobsView({
         locale={locale}
         enabled={!demo && Boolean(user?.id) && tourReady && !loading && Boolean(job)}
         identityKey={user?.id ?? "guest"}
+        autoStart={tourAutoStart}
       />
       {confettiBurst > 0 && <ConfettiBurst key={confettiBurst} />}{" "}
       <AnimatePresence>
         {paywall && (
-          <Paywall locale={locale} context={paywall} onClose={() => setPaywall(null)} />
+          <Paywall locale={locale} context={paywall} preview={paywallPreview} onClose={() => setPaywall(null)} />
         )}
       </AnimatePresence>{" "}
       <AnimatePresence>
@@ -1884,110 +1964,204 @@ function ApplicationFlowModal({
   );
 }
 
+// Employers with real openings in the feed; shown as examples, not partners.
+const paywallLogos = [
+  ["Apple", "/company-logos/apple.svg"],
+  ["Google", "/company-logos/google.webp"],
+  ["OpenAI", "/company-logos/openai.png"],
+  ["Notion", "/company-logos/notion.webp"],
+  ["Typeform", "/company-logos/typeform.png"],
+  ["HubSpot", "/company-logos/hubspot.png"],
+] as const;
 function Paywall({
   locale,
   context,
+  preview,
   onClose,
 }: {
   locale: DashboardLocale;
   context: PaywallContext;
+  preview: boolean;
   onClose: () => void;
 }) {
   const t = dashboardCopy[locale].paywall;
-  const [selectedPlan, setSelectedPlan] = useState<"starter" | "pro" | "sprint">("pro");
+  const es = locale === "es";
+  const {job,source} = context;
+  const capability = job.applyCapability;
+  // Starter is preselected: every paid signup so far chose it, so it is the lowest-friction default.
+  const [selectedPlan, setSelectedPlan] = useState<"starter" | "pro" | "sprint">("starter");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [previewNotice, setPreviewNotice] = useState("");
+  const submitting = useRef(false);
+  const dialog = useRef<HTMLElement>(null);
+  const checkoutButton = useRef<HTMLButtonElement>(null);
+  const eventContext = useMemo(() => ({source,capability,paywall_layout:"job_context"}),[source,capability]);
+
   useEffect(()=>{
-    trackProductEvent("paywall_opened",{source:context.source,capability:context.capability??"unknown"});
-  },[context.capability,context.source]);
-  const plans: Array<{id:"starter"|"pro"|"sprint";name:string;price:string;period:string;detail:string;popular?:string;extra?:string}> = locale === "es" ? [
-    { id: "starter" as const, name: "Starter", price: "14,99 €", period: "/ mes", detail: "50 candidaturas al mes" },
-    { id: "pro" as const, name: "Pro", price: "34,99 €", period: "/ mes", detail: "200 candidaturas al mes", popular: "Más elegido" },
-    { id: "sprint" as const, name: "Sprint", price: "89,99 €", period: "/ 3 meses", detail: "600 candidaturas disponibles", extra: "Equivale a 29,99 €/mes" },
+    if(!preview)trackProductEvent("paywall_opened",eventContext);
+  },[eventContext,preview]);
+  useEffect(()=>{
+    const button=checkoutButton.current;
+    if(preview||!button||typeof IntersectionObserver==="undefined")return;
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.intersectionRatio>=.75))return;
+      trackProductEvent("paywall_checkout_cta_visible",eventContext);
+      observer.disconnect();
+    },{threshold:.75});
+    observer.observe(button);
+    return ()=>observer.disconnect();
+  },[eventContext,preview]);
+  useEffect(()=>{
+    const previous=document.activeElement;
+    dialog.current?.focus({preventScroll:true});
+    return ()=>{
+      if(previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true});
+    };
+  },[]);
+
+  const plans = es ? [
+    { id: "starter" as const, name: "Starter", price: "14,99 €", period: "al mes", detail: "Hasta 50 candidaturas al mes", note: "0,30 € por candidatura", saving: false, was: "" },
+    { id: "pro" as const, name: "Pro", price: "34,99 €", period: "al mes", detail: "Hasta 200 candidaturas al mes", note: "0,17 € por candidatura · 42 % menos", saving: true, was: "" },
+    { id: "sprint" as const, name: "Sprint", price: "89,99 €", period: "cada 3 meses", detail: "Hasta 600 en 3 meses", note: "Ahorras 14,98 € vs. Pro", saving: true, was: "104,97 €" },
   ] : [
-    { id: "starter" as const, name: "Starter", price: "€14.99", period: "/ month", detail: "50 applications per month" },
-    { id: "pro" as const, name: "Pro", price: "€34.99", period: "/ month", detail: "200 applications per month", popular: "Most popular" },
-    { id: "sprint" as const, name: "Sprint", price: "€89.99", period: "/ 3 months", detail: "600 applications available", extra: "Equivalent to €29.99/month" },
+    { id: "starter" as const, name: "Starter", price: "€14.99", period: "per month", detail: "Up to 50 applications a month", note: "€0.30 per application", saving: false, was: "" },
+    { id: "pro" as const, name: "Pro", price: "€34.99", period: "per month", detail: "Up to 200 applications a month", note: "€0.17 per application · 42% less", saving: true, was: "" },
+    { id: "sprint" as const, name: "Sprint", price: "€89.99", period: "every 3 months", detail: "Up to 600 over 3 months", note: "Save €14.98 vs. Pro", saving: true, was: "€104.97" },
   ];
-  const chosen = plans.find((plan) => plan.id === selectedPlan) ?? plans[1];
+  const pitch = es ? [
+    { icon: "zap", title: "Aplica automáticamente por ti", body: "Adapta tu CV y tu carta a cada oferta y la envía." },
+    { icon: "globe", title: "Ofertas en todo el mundo", body: "Presencial en tu ciudad o remoto desde cualquier país." },
+    { icon: "trending", title: "Salarios según el mercado", body: "Solo ofertas que encajan con tu rango salarial." },
+    { icon: "send", title: "Escribe los emails por ti", body: "Envía la candidatura y te avisa cuando la empresa responde." },
+  ] : [
+    { icon: "zap", title: "Applies for you, automatically", body: "Tailors your CV and cover letter to each job and sends it." },
+    { icon: "globe", title: "Jobs worldwide", body: "On-site in your city or remote from any country." },
+    { icon: "trending", title: "Market-based salaries", body: "Only jobs that match your salary range." },
+    { icon: "send", title: "Writes the emails for you", body: "Sends your application and tells you when the company replies." },
+  ];
+  const chosen = plans.find(plan => plan.id === selectedPlan) ?? plans[0];
+  const nextStep = capability === "automatic"
+    ? localized(locale, "Puedes enviar tu candidatura desde Landeo y seguir su estado.", "Apply from Landeo and track its status.")
+    : capability === "assisted"
+      ? localized(locale, "Landeo te ayuda a preparar la candidatura. Si falta algún dato, te avisaremos.", "Landeo helps prepare your application and lets you know if any details are missing.")
+      : localized(locale, "Esta empresa recibe candidaturas en su web. El plan incluye herramientas para preparar la tuya.", "This employer takes applications on its website. Your plan includes tools to prepare yours.");
+
   async function checkout() {
+    if(preview){
+      setPreviewNotice(localized(locale,`Vista local · ${chosen.name} seleccionado. El botón abrirá Stripe en producción.`,`Local preview · ${chosen.name} selected. The button opens Stripe in production.`));
+      return;
+    }
+    if(submitting.current)return;
+    submitting.current=true;
     setLoading(true);
     setError("");
     try {
-      window.localStorage.setItem("landeo-selected-plan", selectedPlan);
-      trackProductEvent("paywall_checkout_clicked",{plan:selectedPlan,source:context.source});
+      try { window.localStorage.setItem("landeo-selected-plan", selectedPlan); } catch { /* The selected plan is also passed explicitly. */ }
+      trackProductEvent("paywall_checkout_clicked",{...eventContext,plan:selectedPlan});
       await startStripe("checkout", selectedPlan);
-      setLoading(false);
     } catch (value) {
-      trackProductEvent("stripe_checkout_failed",{plan:selectedPlan,source:"paywall"});
+      trackProductEvent("stripe_checkout_failed",{...eventContext,plan:selectedPlan,source:"paywall"});
       setError(value instanceof Error ? value.message : t.error);
+    } finally {
+      submitting.current=false;
       setLoading(false);
     }
   }
-  function closePaywall(reason:"close_button"|"backdrop"){
-    trackProductEvent("paywall_closed",{plan:selectedPlan,source:context.source,reason});
+  function closePaywall(reason:"close_button"|"backdrop"|"escape"){
+    if(!preview)trackProductEvent("paywall_closed",{...eventContext,plan:selectedPlan,reason});
     onClose();
   }
-  return (
-    <m.div
-      className="modal-backdrop"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-    >
-      <button className="modal-scrim" aria-label={t.close} onClick={()=>closePaywall("backdrop")} />
+  return createPortal(
+    <m.div className="modal-backdrop plan-picker-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <button className="modal-scrim" tabIndex={-1} aria-label={t.close} onClick={()=>closePaywall("backdrop")} />
       <m.section
+        ref={dialog}
         className="paywall-modal plan-picker-modal"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="plan-picker-title"
+        tabIndex={-1}
+        onKeyDown={event=>{
+          if(event.key==="Escape"){event.preventDefault();closePaywall("escape");return}
+          if(event.key!=="Tab")return;
+          const selectors='button:not(:disabled), input:checked:not(:disabled), a[href]';
+          const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>(selectors)??[]);
+          if(!controls.length)return;
+          const first=controls[0];
+          const last=controls[controls.length-1];
+          if(event.shiftKey&&(document.activeElement===first||document.activeElement===dialog.current)){
+            event.preventDefault();last.focus();
+          } else if(!event.shiftKey&&document.activeElement===last){
+            event.preventDefault();first.focus();
+          }
+        }}
         initial={{ opacity: 0, y: 22, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 14, scale: 0.98 }}
         transition={{ type: "spring", stiffness: 230, damping: 24 }}
       >
-        <button className="modal-close plan-picker-close" onClick={()=>closePaywall("close_button")} aria-label={t.close}>
-          ×
-        </button>
-        <div className="plan-picker-main">
-          <div className="plan-picker-brand"><Brand /></div>
-          <p className="overline">LANDEO MEMBERSHIP</p>
-          <h2>{locale === "es" ? "Convierte tu búsqueda en entrevistas." : "Turn your job search into interviews."}</h2>
-          <p className="plan-picker-lead">{locale === "es" ? "Elige el ritmo que mejor encaja contigo. Todas las funciones están incluidas." : "Choose the pace that fits you. Every feature is included."}</p>
-          <div className="plan-picker-assurance"><span>✓</span>{locale === "es" ? "Sin permanencia. Cancela cuando quieras." : "No commitment. Cancel any time."}</div>
-          <fieldset className="plan-picker-options" aria-label={locale === "es" ? "Selecciona un plan" : "Choose a plan"}>
-            {plans.map((plan) => {
-              const active = plan.id === selectedPlan;
-              return <m.label key={plan.id} className={active ? "selected" : ""} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }}>
-                <input type="radio" name="landeo-plan" value={plan.id} checked={active} onChange={() => {setSelectedPlan(plan.id);trackProductEvent("paywall_plan_selected",{plan:plan.id,source:context.source})}} />
-                <span className="plan-picker-radio">{active ? "✓" : ""}</span>
-                <span className="plan-picker-name"><strong>{plan.name}</strong><small>{plan.detail}{plan.extra ? ` · ${plan.extra}` : ""}</small></span>
-                <span className="plan-picker-price"><strong>{plan.price}</strong><small>{plan.period}</small></span>
-                {plan.popular && <b>{plan.popular}</b>}
-              </m.label>;
-            })}
-          </fieldset>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button button-primary plan-picker-cta" onClick={checkout} disabled={loading}>
-            {loading ? t.opening : locale === "es" ? `Empezar con ${chosen.name}` : `Start with ${chosen.name}`}
-          </button>
-          <div className="plan-picker-footer">
-            <span>◆ {locale === "es" ? "Pago seguro con Stripe" : "Secure payment with Stripe"}</span>
-            <span><Link href="/terms">{locale === "es" ? "Términos" : "Terms"}</Link><Link href="/refunds">{locale === "es" ? "Reembolsos" : "Refunds"}</Link><Link href="/privacy">{locale === "es" ? "Privacidad" : "Privacy"}</Link></span>
+        <button type="button" className="modal-close plan-picker-close" onClick={()=>closePaywall("close_button")} aria-label={t.close}>×</button>
+        <div className="plan-picker-pitch">
+          <div className="plan-pitch-brand"><img src="/brand/landeo-mark.webp" alt="" width={36} height={36} /><span>LANDEO</span></div>
+          <p className="plan-pitch-title">{localized(locale,"Tu agente con IA que busca empleo y aplica por ti","Your AI agent that finds jobs and applies for you")}</p>
+          <ul className="plan-pitch-list">
+            {pitch.map((item,position)=>(
+              <m.li key={item.icon} initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} transition={{delay:0.08+position*0.06,duration:0.32}}>
+                <span className="plan-pitch-icon"><OnboardingIcon name={item.icon} selected={false} /></span>
+                <span><strong>{item.title}</strong><small>{item.body}</small></span>
+              </m.li>
+            ))}
+          </ul>
+          <div className="plan-pitch-logos">
+            <p>{localized(locale,"Ofertas reales de empresas como","Real openings from companies like")}</p>
+            <div>
+              {paywallLogos.map(([name,src])=><img key={name} src={src} alt={name} loading="lazy" />)}
+            </div>
           </div>
         </div>
-        <div className="plan-picker-visual" aria-hidden="true">
-          <p>{locale === "es" ? "Tu candidatura, preparada para cada puesto" : "Your application, tailored to every role"}</p>
-          <div className="plan-demo-window">
-            <div className="plan-demo-bar"><i/><i/><i/><span>LANDEO · APPLICATION</span></div>
-            <div className="plan-demo-job"><span className="plan-demo-logo">L</span><div><strong>Product Designer</strong><small>Remote · Technology</small></div><b>92% MATCH</b></div>
-            <div className="plan-demo-progress"><span><i style={{ width: "92%" }} /></span><small>{locale === "es" ? "Perfil adaptado al puesto" : "Profile tailored to the role"}</small></div>
-            <div className="plan-demo-document"><span/><span/><span/><span/><div><i/><i/><i/></div></div>
-            <div className="plan-demo-ready"><span>✓</span><div><strong>{locale === "es" ? "Lista para postularte" : "Ready to apply"}</strong><small>{locale === "es" ? "CV y carta personalizados" : "Tailored résumé and cover letter"}</small></div></div>
+        <div className="plan-picker-main">
+          <div className="plan-picker-body">
+            <h2 id="plan-picker-title">{localized(locale,"Elige cuántas candidaturas","Choose how many applications")}</h2>
+            <div className="plan-picker-job">
+              <strong>{job.title}</strong>
+              <span>{[job.company,job.location].filter(Boolean).join(" · ")}</span>
+            </div>
+            <p className="plan-picker-lead">{nextStep}</p>
+            <fieldset className="plan-picker-options" aria-label={es ? "Selecciona un plan" : "Choose a plan"} disabled={loading}>
+              {plans.map(plan=>{
+                const active=plan.id===selectedPlan;
+                return <m.label key={plan.id} className={active?"selected":""} whileTap={{scale:0.99}}>
+                  <input type="radio" name="landeo-plan" value={plan.id} checked={active} onChange={()=>{
+                    setSelectedPlan(plan.id);setError("");setPreviewNotice("");
+                    if(!preview)trackProductEvent("paywall_plan_selected",{...eventContext,plan:plan.id});
+                  }} />
+                  <span className="plan-picker-radio" aria-hidden="true">{active?"✓":""}</span>
+                  <span className="plan-picker-name"><strong>{plan.name}</strong><small>{plan.detail}</small><em className={plan.saving?"is-saving":""}>{plan.note}</em></span>
+                  <span className="plan-picker-price">{plan.was&&<s aria-label={localized(locale,`Antes ${plan.was}`,`Was ${plan.was}`)}>{plan.was}</s>}<strong>{plan.price}</strong><small>{plan.period}</small></span>
+                </m.label>;
+              })}
+            </fieldset>
+            <div className="plan-picker-footer">
+              <span>{localized(locale,"Pago seguro con Stripe","Secure payment with Stripe")}</span>
+              <Link href="/terms">{es?"Términos":"Terms"}</Link>
+              <Link href="/refunds">{es?"Reembolsos":"Refunds"}</Link>
+              <Link href="/privacy">{es?"Privacidad":"Privacy"}</Link>
+            </div>
           </div>
-          <div className="plan-visual-pills"><span>✓ {locale === "es" ? "CV adaptado" : "Tailored résumé"}</span><span>✦ {locale === "es" ? "Carta con IA" : "AI cover letter"}</span><span>↗ {locale === "es" ? "Seguimiento" : "Tracking"}</span></div>
+          <div className="plan-picker-purchase">
+            <p className="plan-picker-total"><strong>{chosen.name}</strong><span>{chosen.price} {chosen.period} · {localized(locale,"IVA incluido","tax included")}</span></p>
+            {error&&<p className="form-error" role="alert">{error}</p>}
+            {previewNotice&&<p className="plan-picker-preview-status" role="status">{previewNotice}</p>}
+            <button type="button" ref={checkoutButton} className="button button-primary plan-picker-cta" onClick={checkout} disabled={loading}>
+              {loading?t.opening:localized(locale,`Empezar con ${chosen.name}`,`Start with ${chosen.name}`)}
+            </button>
+            <p className="plan-picker-renewal">{localized(locale,"Renovación automática. Cancela cuando quieras desde tu perfil.","Auto-renews. Cancel anytime from your profile.")}</p>
+          </div>
         </div>
       </m.section>
-    </m.div>
+    </m.div>,
+    document.body,
   );
 }
 function OutcomeModal({
@@ -2092,6 +2266,7 @@ export function AutoApplyView({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [drafts,setDrafts]=useState({roles:"",locations:"",industries:"",excludedCompanies:""});
+  const [runFeedback,setRunFeedback]=useState<{message:string;error?:boolean}|null>(null);
   const hydratedUser=useRef<string|null>(null);
   const requestId=useRef(0);
   const consentRef=useRef<HTMLInputElement>(null);
@@ -2156,9 +2331,14 @@ export function AutoApplyView({
     } finally { setSaving(false); }
   };
   const runNow = async () => {
-    if (saving) return;setSaving(true);setError("");setNotice("");
-    try { await services.run();trackProductEvent("auto_apply_run_requested");setNotice(localized(locale, "Solicitud procesada. Consulta la última ejecución y los contadores.", "Request processed. Check the last run and counters."));await refresh(); }
-    catch (value) { setError(value instanceof Error ? value.message : localized(locale, "No pudimos ejecutar Auto Apply.", "We couldn't run Auto Apply.")); }
+    if (saving) return;setSaving(true);setRunFeedback(null);setError("");setNotice("");
+    try {
+      await services.run();
+      trackProductEvent("auto_apply_run_requested");
+      await refresh();
+      setRunFeedback({message:localized(locale, "Solicitud procesada. Consulta la última ejecución y los contadores.", "Request processed. Check the last run and counters.")});
+    }
+    catch (value) { setRunFeedback({error:true,message:value instanceof Error ? value.message : localized(locale, "No pudimos ejecutar Auto Apply.", "We couldn't run Auto Apply.")}); }
     finally { setSaving(false); }
   };
   if(identityLoading)return <p className="inline-loading" role="status">{localized(locale,"Comprobando perfil y suscripción…","Checking profile and subscription…")}</p>;
@@ -2178,13 +2358,25 @@ export function AutoApplyView({
         <div><span className="overline">AUTO APPLY · BETA</span><h1>{localized(locale, "Tu búsqueda trabaja por ti", "Let your job search work for you")}</h1><p>{localized(locale, "Landeo encuentra ofertas compatibles y envía tu CV únicamente a correos de candidatura verificados.", "Landeo finds compatible roles and sends your résumé only to verified application emails.")}</p></div>
         <span className={`auto-apply-state ${form?.enabled ? "active" : "paused"}`}><i />{form?.enabled ? localized(locale, "Activo", "Active") : localized(locale, "Pausado", "Paused")}</span>
       </header>
-      <section className="auto-apply-summary" aria-live="polite">
-        {statItems.map(([label, value]) => <article key={String(label)}><span>{label}</span><strong>{value}</strong></article>)}
+      <div className="auto-apply-quick-actions">
+        {form?.enabled
+          ? <button type="button" className="button button-primary" disabled={saving} onClick={() => void runNow()}>{saving?localized(locale,"Procesando…","Working…"):localized(locale,"Buscar ahora","Search now")}</button>
+          : <a className="button button-primary" href="#auto-apply-preferences">{localized(locale,"Configurar Auto Apply","Set up Auto Apply")}</a>}
+        <a className="button button-ghost" href="#auto-apply-results">{localized(locale,"Ver resultados","View results")}</a>
+        {runFeedback && form?.enabled && <p className={`auto-apply-quick-message ${runFeedback.error?"form-error":"form-success"}`} role={runFeedback.error?"alert":"status"}>{runFeedback.message}</p>}
+      </div>
+      <section id="auto-apply-results" className="auto-apply-results" aria-labelledby="auto-apply-results-title" tabIndex={-1}>
+        <h2 id="auto-apply-results-title" className="auto-apply-results-heading">{localized(locale,"Resultados de Auto Apply","Auto Apply results")}</h2>
+        <div className="auto-apply-summary" aria-live="polite">
+          {statItems.map(([label, value]) => <article key={String(label)}><span>{label}</span><strong>{value}</strong></article>)}
+        </div>
+        {dashboard && (form?.enabled || dashboard.lastRun)
+          ? <AutoApplyLive locale={locale} dashboard={dashboard} searching={saving && Boolean(form?.enabled)} missing={form?.enabled && !readiness.ready?readiness.missing:[]}/>
+          : dashboard && <p className="auto-apply-results-heading">{localized(locale,"Aquí verás el resultado de la primera búsqueda al activar Auto Apply.","Your first search results will appear here after you enable Auto Apply.")}</p>}
       </section>
-      {form?.enabled&&dashboard&&<AutoApplyLive locale={locale} dashboard={dashboard} searching={saving} missing={readiness.ready?[]:readiness.missing}/>}
       <div className="auto-apply-grid">
-        <section className="auto-apply-form-card">
-          <div className="auto-apply-section-heading"><span className="overline">{localized(locale,"1 · PREFERENCIAS","1 · PREFERENCES")}</span><h2>{localized(locale, "Define dónde debe postularte Landeo", "Tell Landeo where to apply")}</h2></div>
+        <section id="auto-apply-preferences" className="auto-apply-form-card auto-apply-results" tabIndex={-1} aria-labelledby="auto-apply-preferences-title">
+          <div className="auto-apply-section-heading"><span className="overline">{localized(locale,"1 · PREFERENCIAS","1 · PREFERENCES")}</span><h2 id="auto-apply-preferences-title">{localized(locale, "Define dónde debe postularte Landeo", "Tell Landeo where to apply")}</h2></div>
           {loading ? <p className="inline-loading" role="status">{localized(locale, "Cargando configuración…", "Loading settings…")}</p> : !form ? <div role="alert"><p>{localized(locale,"No pudimos cargar tus preferencias.","We couldn’t load your preferences.")}</p><button type="button" className="button button-secondary" onClick={()=>{setLoading(true);void refresh()}}>{localized(locale,"Reintentar","Retry")}</button></div> : <div className="auto-apply-fields">
             <label className="wide"><span>{localized(locale, "Puestos objetivo", "Target roles")}</span><small>{localized(locale, "Sepáralos con comas", "Separate with commas")}</small><input ref={rolesRef} value={drafts.roles} onChange={(event) => updateList("roles",event.target.value)} placeholder="Full Stack Developer, Frontend Engineer" /></label>
             <label><span>{localized(locale, "Ubicaciones", "Locations")}</span><input value={drafts.locations} onChange={(event) => updateList("locations",event.target.value)} placeholder={localized(locale, "Barcelona, Madrid, Remoto", "Barcelona, Madrid, Remote")} /></label>
@@ -2211,7 +2403,6 @@ export function AutoApplyView({
           {!confirmed&&<p className="auto-apply-activation-hint" id="auto-apply-activation-hint">{localized(locale,"Marca la autorización anterior para permitir el envío automático.","Check the authorization above to allow automatic applications.")}</p>}
           {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="form-success" role="status">{notice}</p>}
           <div className="auto-apply-actions"><button className="button button-ghost" type="button" disabled={saving || !form} onClick={() => void save(false)}>{form?.enabled ? localized(locale, "Pausar", "Pause") : localized(locale, "Guardar", "Save")}</button><button className="button button-primary" type="button" disabled={saving || !form || loading} aria-describedby={!confirmed?"auto-apply-activation-hint":undefined} onClick={() => void save(true)}>{saving ? localized(locale, "Procesando…", "Working…") : form?.enabled ? localized(locale, "Guardar y buscar", "Save and search") : localized(locale, "Activar Auto Apply", "Enable Auto Apply")}</button></div>
-          {form?.enabled && <button className="text-button auto-apply-run-now" type="button" disabled={saving} onClick={() => void runNow()}>↻ {localized(locale, "Buscar ahora", "Search now")}</button>}
           {dashboard?.lastRun && <small className="auto-apply-last-run">{localized(locale, "Última ejecución", "Last run")}: {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(dashboard.lastRun.startedAt))}{dashboard.lastRun.errorMessage ? ` · ${dashboard.lastRun.errorMessage}` : ""}</small>}
         </aside>
       </div>
@@ -2249,12 +2440,12 @@ function AutoApplyLive({locale,dashboard,searching,missing=[]}:{locale:Dashboard
   return <section className="auto-apply-live" aria-label={localized(locale,"Actividad en vivo","Live activity")}>
     <div className={`auto-apply-radar${running?" busy":""}`} aria-hidden="true"><i/><i/><i/><b/></div>
     <div className="auto-apply-live-main">
-      <span className="overline">{localized(locale,"EN VIVO","LIVE")}</span>
-      <h2 aria-live="polite">{running?steps[step]+"…":localized(locale,"Vigilando ofertas nuevas para ti","Watching for new jobs for you")}</h2>
+      <span className="overline">{settings.enabled?localized(locale,"EN VIVO","LIVE"):localized(locale,"HISTORIAL","HISTORY")}</span>
+      <h2 aria-live="polite">{running?steps[step]+"…":settings.enabled?localized(locale,"Vigilando ofertas nuevas para ti","Watching for new jobs for you"):localized(locale,"Auto Apply pausado","Auto Apply paused")}</h2>
       {running
         ?<ol className="auto-apply-steps">{steps.map((label,index)=><li key={label} className={index<step?"done":index===step?"current":""}>{label}</li>)}</ol>
-        :<p className="auto-apply-countdown">{countdown}</p>}
-      {!running&&finished&&<p className="auto-apply-live-last">{localized(locale,"Última búsqueda","Last search")} {ago(finished.completedAt??finished.startedAt)}: {describe({status:finished.status,matched:dashboard.stats.matched,eligible:0,reviewed:0,attempted:0,sent:0,failed:0,startedAt:finished.startedAt,completedAt:finished.completedAt,errorMessage:finished.errorMessage})}</p>}
+        :settings.enabled&&<p className="auto-apply-countdown">{countdown}</p>}
+      {!running&&finished&&runs[0]&&<p className="auto-apply-live-last">{localized(locale,"Última búsqueda","Last search")} {ago(finished.completedAt??finished.startedAt)}: {describe(runs[0])}</p>}
       {missing.length>0&&<p className="auto-apply-live-hint auto-apply-live-missing" role="alert">{localized(locale,`Necesitamos más información para seguir buscando: ${missing.join(", ")}.`,"We need more information to keep searching.")} <Link href="/app/profile/universal">{localized(locale,"Completar perfil","Complete profile")} →</Link></p>}
       {!running&&runs[0]&&runs[0].status==="completed"&&<p className="auto-apply-funnel" aria-label={localized(locale,"Resultado de la última búsqueda","Last search funnel")}>
         <span><strong>{runs[0].eligible}</strong>{localized(locale,"con email verificado","with verified email")}</span>→<span><strong>{runs[0].reviewed}</strong>{localized(locale,"activas revisadas","active reviewed")}</span>→<span><strong>{runs[0].matched}</strong>{localized(locale,"compatibles contigo","matching you")}</span>→<span><strong>{runs[0].sent}</strong>{localized(locale,"enviadas","sent")}</span>

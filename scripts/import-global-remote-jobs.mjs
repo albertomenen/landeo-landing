@@ -16,6 +16,21 @@ const boards=[
   ["Greenhouse","gitlab","GitLab"],["Greenhouse","canonical","Canonical"],
   ["Greenhouse","grafanalabs","Grafana Labs"],["Greenhouse","wikimedia","Wikimedia Foundation"],
   ["Greenhouse","hubspotjobs","HubSpot"],
+  // Board discovery includes the Spanish Top Tech Companies directory:
+  // https://github.com/pugarte7/spanish-top-tech-companies/blob/main/data/remote-boards.json
+  // The adapted board references are CC BY-SA 4.0. Vacancies come from employer feeds.
+  ["Ashby","deel","Deel"], ["Ashby","checkly","Checkly"],
+  ["Ashby","circle","Circle"], ["Ashby","duck-duck-go","DuckDuckGo"],
+  ["Ashby","everai","EverAI"], ["Ashby","goodstack","Goodstack"],
+  ["Ashby","hostinger","Hostinger"], ["Ashby","langchain","LangChain"],
+  ["Ashby","livekit","LiveKit"], ["Ashby","localstack","LocalStack"],
+  ["Ashby","mazedesign","Maze"], ["Ashby","qdrant.tech","Qdrant"],
+  ["Ashby","revenuecat","RevenueCat"], ["Ashby","roompricegenie","RoomPriceGenie"],
+  ["Ashby","sosafe","SoSafe"], ["Ashby","tem","tem"],
+  ["Ashby","tremendous","Tremendous"], ["Ashby","wundergraph","WunderGraph"],
+  ["Greenhouse","bvnk","BVNK"], ["Greenhouse","chainguard","Chainguard"],
+  ["Greenhouse","consensys","Consensys"], ["Greenhouse","lokalise","Lokalise"],
+  ["Greenhouse","swordhealth","Sword Health"],
 ];
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;
 if(!url||!key)throw new Error("Supabase configuration required");
@@ -23,6 +38,20 @@ const db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false
 const report={batch,mode:write?"write":"dry-run",sources:[],candidateJobs:0,existing:0,duplicates:0,selected:0,added:0,targets:0,active:0,companies:{},scopes:{},markets:{},sectors:{},seniority:{},examples:[]};
 const remotePattern=/\b(remote|worldwide|anywhere|home[ -]?based|work from home)\b/i;
 const fingerprint=row=>[row.company,row.title,row.location].map(v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()).join("|");
+function postingIdentity(value){
+  try {
+    const url=new URL(value), host=url.hostname.toLowerCase();
+    if (host.endsWith(".ashbyhq.com")) {
+      const id=url.pathname.match(/\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\/|$)/i)?.[0];
+      if(id)return `ashby:${id.toLowerCase()}`;
+    }
+    if (/(?:^|\.)greenhouse\.(?:io|com)$/.test(host)) {
+      const id=url.pathname.match(/\/jobs\/(\d+)(?:\/|$)/)?.[1]||url.searchParams.get("gh_jid")||url.searchParams.get("token");
+      if(id&&/^\d+$/.test(id))return `greenhouse:${id}`;
+    }
+  } catch { return null; }
+  return null;
+}
 const clean=value=>String(value||"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/<[^>]*>/g," ").replace(/&nbsp;|&#160;/g," ").replace(/&amp;/g,"&").replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/\s+/g," ").trim();
 const aliases=[
   ["US",/united states|\bUS\b|\busa\b|\bu\.s\.?\b|san francisco|bay area|new york|boston|california|washington state|texas|florida|virginia|new jersey|massachusetts|colorado/i],["GB",/united kingdom|\buk\b|england/i],
@@ -40,11 +69,11 @@ const aliases=[
   ["PK",/pakistan/i],["BD",/bangladesh/i],["ID",/indonesia/i],["MY",/malaysia/i],
   ["TR",/turkey|türkiye/i],["CL",/chile/i],["PE",/peru|perú/i],
 ];
-function geography(location,title){
-  const text=`${location} ${title}`;
-  const countries=aliases.filter(([,pattern])=>pattern.test(text)).map(([code])=>code);
-  const regional=/\b(EMEA|APAC|LATAM|AMER|NAMER|EU|EEA|Europe|European|Americas|Asia|Africa|UTC|time.?zone)\b/i.test(text);
-  const worldwide=/\b(worldwide|global|anywhere|any location)\b/i.test(location)&&countries.length===0&&!regional;
+function geography(location){
+  const countries=aliases.filter(([,pattern])=>pattern.test(location)).map(([code])=>code);
+  const regional=/\b(EMEA|APAC|LATAM|AMER|NAMER|EU|EEA|Europe|European|Americas|Asia|Africa|UTC|time.?zone|(?:North|South|Latin) America|Latinoam[eé]rica)\b/i.test(location);
+  const worldwide=/\b(worldwide|global|anywhere|any location)\b/i.test(location)&&countries.length===0&&!regional&&
+    !/\b(?:anywhere\s+(?:in|within|across)|except|excluding|only|based in)\b/i.test(location);
   return{market:countries.length===1&&!regional?countries[0]:"REMOTE",scope:worldwide?"worldwide":regional||countries.length>1?"regional":countries.length===1?"country":"unspecified",countries};
 }
 function sector(title,department){
@@ -78,7 +107,7 @@ async function fetchBoard([source,board,company]){
     if(/talent community|talent pool|future opportunities|future.*(?:openings|roles)|expressions? of interest|register.*interest|general application/i.test(job.title))continue;
     const original=source==="Ashby"?[job.location,...(job.secondaryLocations||[]).map(x=>x.location)].filter(Boolean).join(" · "):job.location?.name||"";
     const explicit=job.workplaceType?.toLowerCase()==="remote"||job.isRemote===true;
-    if(job.workplaceType?.toLowerCase()==="hybrid"||(!explicit&&!remotePattern.test(original)))continue;
+    if(/hybrid|on.?site/i.test(job.workplaceType||"")||/\bhybrid\b|híbrido/i.test(`${original} ${job.title}`)||(!explicit&&!remotePattern.test(original)))continue;
     const published=source==="Ashby"?job.publishedAt:job.first_published||job.first_published_at;
     if(published&&(!Number.isFinite(Date.parse(published))||Date.parse(published)<cutoff||Date.parse(published)>Date.now()+86400000))continue;
     const apply=job.applyUrl||job.absolute_url;
@@ -86,7 +115,7 @@ async function fetchBoard([source,board,company]){
     const applicationUrl=new URL(apply);
     if(applicationUrl.protocol!=="https:"||!/(^|\.)(ashbyhq\.com|greenhouse\.io)$/.test(applicationUrl.hostname))continue;
     const location=remotePattern.test(original)?original:`Remote · ${original||"Location not specified"}`;
-    const geo=geography(location,job.title),description=clean(job.descriptionPlain||job.descriptionHtml||job.content).slice(0,16000);
+    const geo=geography(location),description=clean(job.descriptionPlain||job.descriptionHtml||job.content).slice(0,16000);
     const department=job.department||(job.departments||[]).map(x=>x.name).join(" · ");
     rows.push({id:randomUUID(),source,external_id:`${board}:${job.id}`,company,title:clean(job.title),description,summary:description.slice(0,520),location,
       work_mode:"Remoto",salary_min:null,salary_max:null,contract_type:level(job.title)==="Internship"?"Internship":job.employmentType||null,
@@ -108,20 +137,32 @@ for(let i=0;i<boards.length;i+=4){
 report.candidateJobs=all.length;
 const selected=[],seen=new Set();
 for(const company of new Set(all.map(x=>x.company))){
+  const current=all.filter(x=>x.company===company).sort((a,b)=>Date.parse(b.published_at||0)-Date.parse(a.published_at||0));
   const existing=[];
   for(let start=0;;start+=1000){
-    const{data,error}=await db.from("jobs").select("id,source,external_id,company,title,location").eq("company",company).range(start,start+999);
-    if(error)throw error;existing.push(...data);if(data.length<1000)break;
+    const{data,error}=await db.from("jobs").select("source,external_id,company,title,location,canonical:metadata->>canonical_apply_url,original:metadata->>source_url").eq("company",company).range(start,start+999);
+    if(error)throw new Error(`Cannot check ${company} for duplicates: ${error.message}`);existing.push(...data);if(data.length<1000)break;
   }
   const identities=new Set(existing.map(x=>`${x.source}:${x.external_id}`)),fingerprints=new Set(existing.map(fingerprint));
-  const current=all.filter(x=>x.company===company).sort((a,b)=>Date.parse(b.published_at||0)-Date.parse(a.published_at||0));
+  const postingIds=new Set(existing.flatMap(row=>[postingIdentity(row.canonical),postingIdentity(row.original)]).filter(Boolean));
+  // The scheduled importer uses Empresa/ashby:<board>:<id> for Ashby jobs.
+  const externalIds=[...new Set(current.flatMap(row=>row.source==="Ashby"?[row.external_id,`ashby:${row.external_id.toLowerCase()}`,`ashby:${row.external_id}`]:[row.external_id]))];
+  for(let start=0;start<externalIds.length;start+=80){
+    const{data,error}=await db.from("jobs").select("source,external_id").in("source",["Ashby","Empresa","Greenhouse"]).in("external_id",externalIds.slice(start,start+80));
+    if(error)throw new Error(`Cannot check posting IDs for ${company}: ${error.message}`);
+    for(const row of data){
+      identities.add(`${row.source}:${row.external_id}`);
+      if(row.source==="Empresa"&&row.external_id.startsWith("ashby:"))identities.add(`Ashby:${row.external_id.slice(6).toLowerCase()}`);
+    }
+  }
   let companyCount=0;
   for(const row of current){
-    if(identities.has(`${row.source}:${row.external_id}`)){report.existing++;continue}
+    const posting=postingIdentity(row.metadata.canonical_apply_url);
+    if(identities.has(`${row.source}:${row.external_id}`)||identities.has(`${row.source}:${row.external_id.toLowerCase()}`)||postingIds.has(posting)){report.existing++;continue}
     const fp=fingerprint(row);
-    if(fingerprints.has(fp)||seen.has(fp)){report.duplicates++;continue}
+    if(fingerprints.has(fp)||seen.has(fp)||(posting&&seen.has(posting))){report.duplicates++;continue}
     if(companyCount>=80||selected.length>=600)continue;
-    seen.add(fp);selected.push(row);companyCount++;
+    seen.add(fp);if(posting)seen.add(posting);selected.push(row);companyCount++;
   }
 }
 report.selected=selected.length;

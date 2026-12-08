@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 import type { DashboardLocale } from "../lib/dashboard-i18n";
 import { createSupabaseBrowserClient } from "../lib/supabase/client";
+import { checkoutSections } from "../lib/checkout-tour";
 
 type TourRect = {
   top: number;
@@ -30,6 +31,27 @@ type TourStep = {
   title: string;
   body: string;
 };
+
+type CheckoutTour = {
+  onStep: (view: typeof checkoutSections[number]["view"] | "jobs") => void;
+  onFinish: () => void;
+};
+
+function checkoutSteps(locale: DashboardLocale): TourStep[] {
+  const es = locale === "es";
+  return [{
+    icon: "✦",
+    eyebrow: es ? "TE DAMOS LA BIENVENIDA" : "WELCOME TO LANDEO",
+    title: es ? "Tu próximo trabajo está cerca" : "Your next job is closer",
+    body: es ? "Recorre tu panel y descubre cómo usar cada herramienta." : "Take a tour of your dashboard and see how to use each tool.",
+  }, ...checkoutSections.map(section => ({
+    selector: `[data-checkout-nav="${section.view === "universal" ? "profile" : section.view}"]${["cover-letter","notifications"].includes(section.view) ? ', [data-checkout-menu]' : ''}`,
+    icon: section.icon,
+    eyebrow: section.where[es ? 0 : 1],
+    title: section.name[es ? 0 : 1],
+    body: section.instruction[es ? 0 : 1],
+  }))];
+}
 
 const TOUR_VERSION = "landeo-dashboard-tour-v1";
 const subscribeToClient = () => () => undefined;
@@ -198,20 +220,24 @@ export function DashboardTour({
   locale,
   enabled,
   identityKey,
+  autoStart = true,
+  checkout,
 }: {
   locale: DashboardLocale;
   enabled: boolean;
   identityKey: string;
+  autoStart?: boolean;
+  checkout?: CheckoutTour;
 }) {
   const copy = tourCopy[locale];
-  const steps = copy.steps;
+  const steps = checkout ? checkoutSteps(locale) : copy.steps;
   const storageKey = `landeo-dashboard-tour-seen:${identityKey}`;
   const mounted = useSyncExternalStore(
     subscribeToClient,
     getClientSnapshot,
     getServerSnapshot,
   );
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(checkout));
   const [index, setIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<TourRect | null>(null);
   const checkedKey = useRef("");
@@ -219,7 +245,7 @@ export function DashboardTour({
   const step = steps[index];
 
   useEffect(() => {
-    if (!mounted || !enabled || checkedKey.current === storageKey) return;
+    if (checkout || !autoStart || !mounted || !enabled || checkedKey.current === storageKey) return;
     checkedKey.current = storageKey;
     try {
       if (window.localStorage.getItem(storageKey) === "complete" ||
@@ -250,7 +276,11 @@ export function DashboardTour({
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [enabled, identityKey, mounted, storageKey]);
+  }, [autoStart, checkout, enabled, identityKey, mounted, storageKey]);
+
+  useEffect(() => {
+    checkout?.onStep(checkoutSections[index - 1]?.view ?? "jobs");
+  }, [checkout, index]);
 
   const measure = useCallback(() => {
     const target = visibleTarget(step.selector);
@@ -272,7 +302,7 @@ export function DashboardTour({
   useEffect(() => {
     if (!open) return;
     const target = visibleTarget(step.selector);
-    target?.scrollIntoView({
+    if (!checkout) target?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "auto"
         : "smooth",
@@ -290,9 +320,13 @@ export function DashboardTour({
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [measure, open, step.selector]);
+  }, [checkout, measure, open, step.selector]);
 
   const complete = useCallback(() => {
+    if (checkout) {
+      checkout.onFinish();
+      return;
+    }
     try { window.localStorage.setItem(storageKey, "complete"); } catch { /* Optional cache. */ }
     if (identityKey !== "guest") {
       void createSupabaseBrowserClient().auth.updateUser({
@@ -300,11 +334,25 @@ export function DashboardTour({
       }).catch(() => { /* Local completion still prevents a repeat on this device. */ });
     }
     setOpen(false);
-  }, [identityKey, storageKey]);
+  }, [checkout, identityKey, storageKey]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (checkout && event.key === "Tab") {
+        const buttons = panelRef.current?.querySelectorAll<HTMLButtonElement>("button");
+        if (!buttons?.length) return;
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey && (active === first || active === panelRef.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
       if (event.key === "Escape") complete();
       if (event.key === "ArrowRight")
         setIndex((current) => Math.min(current + 1, steps.length - 1));
@@ -313,11 +361,16 @@ export function DashboardTour({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [complete, open, steps.length]);
+  }, [checkout, complete, open, steps.length]);
 
   const panelPosition = useMemo(() => {
     if (!targetRect) return undefined;
     const width = Math.min(370, window.innerWidth - 32);
+    if (checkout) return {
+      "--tour-left": `${Math.min(window.innerWidth - width - 16, targetRect.right + 22)}px`,
+      "--tour-top": `${Math.max(16, Math.min(targetRect.top - 20, window.innerHeight - 320))}px`,
+      "--tour-width": `${width}px`,
+    } as CSSProperties;
     const left = Math.max(
       16,
       Math.min(targetRect.left + targetRect.width / 2 - width / 2, window.innerWidth - width - 16),
@@ -330,7 +383,7 @@ export function DashboardTour({
         : `${Math.min(window.innerHeight - 274, targetRect.bottom + 16)}px`,
       "--tour-width": `${width}px`,
     } as CSSProperties;
-  }, [targetRect]);
+  }, [checkout, targetRect]);
 
   if (!mounted || !enabled) return null;
 
@@ -359,13 +412,13 @@ export function DashboardTour({
       </AnimatePresence>
       <AnimatePresence>
         {open && (
-          <div className="dashboard-tour-layer">
+          <div className={`dashboard-tour-layer${checkout ? " checkout-dashboard-tour" : ""}`}>
             <div className={`dashboard-tour-guard ${targetRect ? "" : "is-full"}`} />
             {targetRect && (
               <m.div
                 className="dashboard-tour-spotlight"
                 aria-hidden="true"
-                initial={{ opacity: 0 }}
+                initial={checkout ? false : { opacity: 0 }}
                 animate={{
                   opacity: 1,
                   top: Math.max(8, targetRect.top - 7),
@@ -402,7 +455,7 @@ export function DashboardTour({
                 </m.span>
                 <div>
                   <small>{step.eyebrow}</small>
-                  <strong>{copy.progress(index + 1, steps.length)}</strong>
+                  <strong>{checkout ? (index > 0 ? copy.progress(index, steps.length - 1) : "") : copy.progress(index + 1, steps.length)}</strong>
                 </div>
                 <button type="button" aria-label={copy.close} onClick={complete}>
                   ×
@@ -443,7 +496,7 @@ export function DashboardTour({
                       else setIndex((current) => current + 1);
                     }}
                   >
-                    {index === steps.length - 1 ? copy.finish : copy.next} →
+                  {index === steps.length - 1 ? (checkout ? (locale === "es" ? "Ir a Empleos" : "Go to Jobs") : copy.finish) : (checkout && index === 0 ? (locale === "es" ? "Empezar recorrido" : "Start tour") : copy.next)} →
                   </button>
                 </div>
               </div>

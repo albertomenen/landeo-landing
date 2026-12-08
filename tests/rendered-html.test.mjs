@@ -104,6 +104,15 @@ test("renders the main product route", async () => {
   assert.match(html, /aria-busy="true"/);
 });
 
+test("keeps the localized dashboard mounted when checkout starts the welcome tour", async () => {
+  const response = await render("/app/jobs?checkout=success&lang=en", { "accept-language": "es" });
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Jobs for you/);
+  assert.match(html, /data-checkout-nav="auto-apply"/);
+  assert.match(html, /class="app-frame\s*" inert=""/);
+});
+
 test("ships a persistent bilingual dashboard and accessible job actions", async () => {
   const productApp = await readFile(
     new URL("components/ProductApp.tsx", root),
@@ -441,7 +450,7 @@ test("offers the real Landeo plans before opening Stripe", async () => {
   assert.match(stripeFunction, /body\.returnTo/);
   assert.match(styles, /\.plan-picker-modal/);
   assert.match(styles, /\.plan-picker-options label\.selected/);
-  assert.match(styles, /\.plan-picker-visual/);
+  assert.match(styles, /\.plan-picker-pitch/);
 });
 
 test("keeps the marketing demo isolated from real applications", async () => {

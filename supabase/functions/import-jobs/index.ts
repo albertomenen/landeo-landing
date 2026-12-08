@@ -7,6 +7,10 @@ import {
   spainTopTechGreenhouseBoards,
   spainTopTechLeverBoards,
 } from "../_shared/spain-top-tech-boards.ts";
+import {
+  spainTopTechSmartRecruitersBoards,
+  spainTopTechWorkableBoards,
+} from "../_shared/spain-top-tech-extra-boards.ts";
 
 type NormalizedJob = {
   source:
@@ -163,7 +167,7 @@ const required = (name: string) => {
   return value;
 };
 
-type Board = { token: string; company: string; domain: string; remote?: boolean; regional?: boolean; spainTopTech?: boolean };
+type Board = { token: string; company: string; domain?: string; country?: string; remote?: boolean; regional?: boolean; spainTopTech?: boolean };
 
 // Without `boards` a source loads its original list, as before. With `boards`
 // it loads the named ones, which may include the Spain top tech boards: those
@@ -565,7 +569,7 @@ let ashbyLoadedBoards = new Set<string>();
 
 async function closeMissingBoardJobs(
   supabase: any,
-  prefix: "lever" | "ashby",
+  prefix: "lever" | "ashby" | "smartrecruiters" | "workable",
   jobs: NormalizedJob[],
   loadedBoards: Set<string>,
 ): Promise<number> {
@@ -812,6 +816,265 @@ async function ashbyJobs(requestedBoards: Set<string> | null = null): Promise<No
   return results.flatMap((result) =>
     result.status === "fulfilled" ? result.value : []
   );
+}
+
+function locationLabel(location: {
+  city?: string;
+  region?: string;
+  state?: string;
+  country?: string;
+  fullLocation?: string;
+}) {
+  if (location.fullLocation?.trim()) return location.fullLocation.trim();
+  return uniqueStrings([
+    location.city ?? "",
+    location.region ?? location.state ?? "",
+    location.country ?? "",
+  ]).join(", ");
+}
+
+// SmartRecruiters exposes a public paginated feed. Listing responses are
+// filtered before fetching details so each cron shard spends requests only on
+// roles that can be shown to candidates in Spain or in an open remote region.
+async function smartRecruitersJobs(
+  requestedBoards: Set<string> | null = null,
+): Promise<NormalizedJob[]> {
+  const boards = requestedBoards
+    ? spainTopTechSmartRecruitersBoards.filter((board) =>
+      requestedBoards.has(board.token.toLowerCase())
+    )
+    : spainTopTechSmartRecruitersBoards;
+  const results = await Promise.allSettled(
+    boards.map(async (board) => {
+      const summaries: Array<{
+        id: string;
+        name: string;
+        active?: boolean;
+        visibility?: string;
+        location?: {
+          city?: string;
+          region?: string;
+          country?: string;
+          fullLocation?: string;
+          remote?: boolean;
+          hybrid?: boolean;
+        };
+      }> = [];
+      let total = 0;
+      do {
+        const url = new URL(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(board.token)}/postings`,
+        );
+        url.searchParams.set("limit", "100");
+        url.searchParams.set("offset", String(summaries.length));
+        if (board.country) url.searchParams.set("country", board.country);
+        const response = await fetch(url, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!response.ok) {
+          throw new Error(
+            `SmartRecruiters ${board.token} respondió ${response.status}`,
+          );
+        }
+        const page = await response.json() as {
+          content?: typeof summaries;
+          totalFound?: number;
+        };
+        total = Math.min(Number(page.totalFound ?? 0), 2_000);
+        const content = page.content ?? [];
+        summaries.push(...content);
+        if (!content.length) break;
+      } while (summaries.length < total);
+      const selected = summaries.filter((job) => {
+        if (job.active === false || /^(?:internal|private)$/i.test(job.visibility ?? "")) return false;
+        const place = locationLabel(job.location ?? {});
+        return Boolean(boardMarket(place, job.location?.remote === true, true));
+      });
+      const jobs = await mapWithConcurrency(selected, 5, async (summary): Promise<NormalizedJob> => {
+        const response = await fetch(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(board.token)}/postings/${encodeURIComponent(summary.id)}`,
+          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
+        );
+        if (!response.ok) {
+          throw new Error(
+            `SmartRecruiters ${board.token}/${summary.id} respondió ${response.status}`,
+          );
+        }
+        const job = await response.json() as typeof summary & {
+          releasedDate?: string;
+          releaseDate?: string;
+          typeOfEmployment?: { label?: string };
+          jobAd?: { sections?: Record<string, { text?: string }> };
+        };
+        const location = locationLabel(job.location ?? {}) || "España";
+        const description = plainText(
+          Object.values(job.jobAd?.sections ?? {}).map((section) => section.text ?? "").join("\n"),
+        );
+        const publicUrl = `https://jobs.smartrecruiters.com/${encodeURIComponent(board.token)}/${encodeURIComponent(job.id)}`;
+        const market = boardMarket(location, job.location?.remote === true, true);
+        return {
+          source: "Empresa",
+          external_id: `smartrecruiters:${board.token.toLowerCase()}:${job.id}`,
+          company: board.company,
+          title: job.name,
+          summary: description.slice(0, 500),
+          description,
+          location,
+          work_mode: job.location?.remote
+            ? "Remoto"
+            : job.location?.hybrid
+            ? "Híbrido"
+            : "Presencial",
+          salary_min: null,
+          salary_max: null,
+          contract_type: job.typeOfEmployment?.label ?? null,
+          seniority: inferredSeniority(job.name, job.typeOfEmployment?.label ?? ""),
+          industry: null,
+          apply_mode: "external",
+          status: "active",
+          published_at: job.releasedDate ?? job.releaseDate ?? null,
+          metadata: {
+            source_url: publicUrl,
+            canonical_apply_url: `${publicUrl}?oga=true`,
+            requirements: requirementLines(description),
+            nice_to_have: [],
+            easy_apply: false,
+            apply_provider: "external",
+            verified_source: "smartrecruiters_public_posting_api",
+            official_company_board: true,
+            top_company: true,
+            feed_priority: 90,
+            job_board: board.token,
+            market_country: market,
+            ...boardFlag(board),
+          },
+          target: {
+            mode: "external",
+            apply_url: `${publicUrl}?oga=true`,
+            provider: null,
+            metadata: { site: board.token },
+          },
+        };
+      });
+      return jobs;
+    }),
+  );
+  return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+}
+
+async function workableJobs(
+  requestedBoards: Set<string> | null = null,
+): Promise<NormalizedJob[]> {
+  const boards = requestedBoards
+    ? spainTopTechWorkableBoards.filter((board) =>
+      requestedBoards.has(board.token.toLowerCase())
+    )
+    : spainTopTechWorkableBoards;
+  const results = await Promise.allSettled(
+    boards.map(async (board) => {
+      const response = await fetch(
+        `https://www.workable.com/api/accounts/${encodeURIComponent(board.token)}?details=true`,
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
+      );
+      if (!response.ok) {
+        throw new Error(`Workable ${board.token} respondió ${response.status}`);
+      }
+      const payload = await response.json() as {
+        jobs?: Array<{
+          shortcode: string;
+          title: string;
+          description?: string;
+          requirements?: string;
+          benefits?: string;
+          locations?: Array<{ city?: string; region?: string; state?: string; country?: string }>;
+          location?: string | { city?: string; region?: string; state?: string; country?: string };
+          city?: string;
+          state?: string;
+          country?: string;
+          telecommuting?: boolean;
+          workplace_type?: string;
+          employment_type?: string;
+          published_on?: string;
+          published?: boolean;
+          active?: boolean;
+          status?: string;
+        }>;
+      };
+      const allJobs = payload.jobs ?? [];
+      // Workable can repeat one shortcode for several offices. Merge those
+      // variants into one row so the database unique key is never hit twice.
+      const uniqueJobs = [...new Map(allJobs.map((job) => [job.shortcode, job])).values()];
+      return uniqueJobs.flatMap((job): NormalizedJob[] => {
+        if (
+          job.published === false || job.active === false ||
+          /^(?:closed|archived|draft|unpublished)$/i.test(job.status ?? "")
+        ) return [];
+        const variants = allJobs.filter((candidate) => candidate.shortcode === job.shortcode);
+        const places = variants.flatMap((variant) => variant.locations?.length
+          ? variant.locations.map(locationLabel)
+          : [typeof variant.location === "string"
+            ? variant.location
+            : locationLabel(variant.location ?? {
+              city: variant.city,
+              state: variant.state,
+              country: variant.country,
+            })]);
+        const location = uniqueStrings(places).join(" · ") || "España";
+        const remote = job.telecommuting === true || /remote/i.test(job.workplace_type ?? "");
+        const market = boardMarket(location, remote, true);
+        if (!market) return [];
+        const description = plainText(
+          [job.description, job.requirements, job.benefits].filter(Boolean).join("\n"),
+        );
+        const publicUrl = `https://apply.workable.com/j/${encodeURIComponent(job.shortcode)}`;
+        return [{
+          source: "Empresa",
+          external_id: `workable:${board.token.toLowerCase()}:${job.shortcode}`,
+          company: board.company,
+          title: job.title,
+          summary: description.slice(0, 500),
+          description,
+          location,
+          work_mode: remote
+            ? "Remoto"
+            : /hybrid/i.test(job.workplace_type ?? "")
+            ? "Híbrido"
+            : "Presencial",
+          salary_min: null,
+          salary_max: null,
+          contract_type: job.employment_type ?? null,
+          seniority: inferredSeniority(job.title, job.employment_type ?? ""),
+          industry: null,
+          apply_mode: "external",
+          status: "active",
+          published_at: job.published_on ?? null,
+          metadata: {
+            source_url: publicUrl,
+            canonical_apply_url: `${publicUrl}/apply`,
+            requirements: requirementLines(description),
+            nice_to_have: [],
+            easy_apply: false,
+            apply_provider: "external",
+            verified_source: "workable_public_account_feed",
+            official_company_board: true,
+            top_company: true,
+            feed_priority: 90,
+            job_board: board.token,
+            market_country: market,
+            ...boardFlag(board),
+          },
+          target: {
+            mode: "external",
+            apply_url: `${publicUrl}/apply`,
+            provider: null,
+            metadata: { site: board.token },
+          },
+        }];
+      });
+    }),
+  );
+  return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
 }
 
 async function getOnBoardJobs(): Promise<NormalizedJob[]> {
@@ -1755,17 +2018,14 @@ async function retryOnStatementTimeout(
 // is what drained the database's Disk IO budget (the jobs table had ~45 updates
 // per live row). Each offer now carries a fingerprint of its content and is
 // only written when it is new, changed, or was closed.
-const saveStats = { seen: 0, written: 0 };
-
 async function contentHash(job: NormalizedJob): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(job)));
   return [...new Uint8Array(digest)].slice(0, 12).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function saveJobs(supabase: any, jobs: NormalizedJob[]) {
-  saveStats.seen = 0;
-  saveStats.written = 0;
-  if (!jobs.length) return 0;
+  const stats = { seen: 0, written: 0 };
+  if (!jobs.length) return { saved: 0, written: 0 };
   let saved = 0;
   const batchSize = 100;
   for (let start = 0; start < jobs.length; start += batchSize) {
@@ -1796,7 +2056,7 @@ async function saveJobs(supabase: any, jobs: NormalizedJob[]) {
       return Boolean(current && current.status === "active" && current.metadata?.content_hash === hashes.get(key));
     };
     const changedJobs = batch.filter((job) => !unchanged(job));
-    saveStats.seen += batch.length;
+    stats.seen += batch.length;
     saved += batch.length - changedJobs.length;
     if (!changedJobs.length) continue;
     const rows = changedJobs.map(({ target: _target, ...job }) => {
@@ -1822,7 +2082,7 @@ async function saveJobs(supabase: any, jobs: NormalizedJob[]) {
         ],
       ),
     );
-    saveStats.written += changedJobs.length;
+    stats.written += changedJobs.length;
     const targets = changedJobs.flatMap((job) => {
       const jobId = ids.get(`${job.source}:${job.external_id}`);
       return jobId ? [{ job_id: jobId, ...job.target }] : [];
@@ -1856,8 +2116,8 @@ async function saveJobs(supabase: any, jobs: NormalizedJob[]) {
     }
     saved += data?.length ?? 0;
   }
-  console.log("saveJobs", JSON.stringify(saveStats));
-  return saved;
+  console.log("saveJobs", JSON.stringify(stats));
+  return { saved, written: stats.written };
 }
 
 async function deactivateMissingGreenhouse(
@@ -1968,6 +2228,8 @@ Deno.serve(async (request) => {
         ["greenhouse", [...greenhouseBoards, ...spainTopTechGreenhouseBoards]],
         ["lever", [...leverBoards, ...spainTopTechLeverBoards]],
         ["ashby", [...ashbyBoards, ...spainTopTechAshbyBoards]],
+        ["smartrecruiters", spainTopTechSmartRecruitersBoards],
+        ["workable", spainTopTechWorkableBoards],
       ];
       const knownBoards = new Set<string>(
         boardSources
@@ -1998,6 +2260,11 @@ Deno.serve(async (request) => {
       { name: "Jobicy", load: jobicyJobs },
       { name: "HackerNews", load: () => hackerNewsJobs({ targetMarket, inferredSeniority }) as Promise<NormalizedJob[]> },
       { name: "Ashby", load: () => ashbyJobs(requestedBoards) },
+      {
+        name: "SmartRecruiters",
+        load: () => smartRecruitersJobs(requestedBoards),
+      },
+      { name: "Workable", load: () => workableJobs(requestedBoards) },
     ];
     if (Deno.env.get("RELIEFWEB_APP_NAME")) {
       sourceTasks.unshift({ name: "ReliefWeb", load: reliefWebJobs });
@@ -2023,13 +2290,36 @@ Deno.serve(async (request) => {
     for (const source of selectedTasks) {
       try {
         const jobs = await source.load();
-        imported[source.name] = await saveJobs(supabase, jobs);
-        written[source.name] = saveStats.written;
+        const saved = await saveJobs(supabase, jobs);
+        imported[source.name] = saved.saved;
+        written[source.name] = saved.written;
         if (source.name === "Lever") {
           deactivated[source.name] = await closeMissingBoardJobs(supabase, "lever", jobs, leverLoadedBoards);
         }
         if (source.name === "Ashby") {
           deactivated[source.name] = await closeMissingBoardJobs(supabase, "ashby", jobs, ashbyLoadedBoards);
+        }
+        if (source.name === "SmartRecruiters") {
+          const loadedBoards = new Set(
+            jobs.map((job) => job.external_id.split(":")[1]).filter(Boolean),
+          );
+          deactivated[source.name] = await closeMissingBoardJobs(
+            supabase,
+            "smartrecruiters",
+            jobs,
+            loadedBoards,
+          );
+        }
+        if (source.name === "Workable") {
+          const loadedBoards = new Set(
+            jobs.map((job) => job.external_id.split(":")[1]).filter(Boolean),
+          );
+          deactivated[source.name] = await closeMissingBoardJobs(
+            supabase,
+            "workable",
+            jobs,
+            loadedBoards,
+          );
         }
         if (source.name === "Adzuna") {
           deactivated[source.name] = await closeExpiredAdzuna(supabase);

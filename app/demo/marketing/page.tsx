@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function MarketingDemoPage() {
-  return <ProductApp view="jobs" demo />;
+export default async function MarketingDemoPage({searchParams}:{searchParams:Promise<{lang?:string;paywall?:string}>}) {
+  const {lang,paywall}=await searchParams;
+  return <ProductApp view="jobs" demo initialLocale={lang==="es"||lang==="en"?lang:undefined} paywallPreview={process.env.NODE_ENV==="development"&&paywall==="1"} />;
 }
