@@ -402,19 +402,23 @@ function slugCandidates(name, website) {
   return [...new Set(values.filter((value) => value && value.length >= 3))].slice(0, 3);
 }
 
-function mentionsCompany(text, name) {
-  const target = companyKey(name);
-  return target.length >= 3 && companyKey(text).includes(target);
+// The full name (or the company's own domain) must appear: "Notable Labs" is not
+// verified by a board that only says "Notable".
+function mentionsCompany(text, name, website) {
+  const haystack = ` ${norm(text)} `;
+  const full = norm(name.replace(/,?\s*(inc|llc|ltd)\.?$/i, ""));
+  const domain = domainOf(website);
+  return (full.length >= 4 && haystack.includes(` ${full} `)) || Boolean(domain && String(text).toLowerCase().includes(domain));
 }
 
 async function discoverBoard(company) {
   for (const token of slugCandidates(company.name, company.website)) {
     const gh = await get(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}`).catch(() => null);
-    if (gh?.name && companyKey(gh.name) === companyKey(company.name)) return { provider: "greenhouse", token };
+    if (gh?.name && norm(gh.name).replace(/\s+/g, "") === norm(company.name).replace(/\s+/g, "")) return { provider: "greenhouse", token };
     const ashby = await get(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`).catch(() => null);
-    if (ashby?.jobs?.length && ashby.jobs.slice(0, 5).some((job) => mentionsCompany(job.descriptionPlain || "", company.name))) return { provider: "ashby", token };
+    if (ashby?.jobs?.length && ashby.jobs.slice(0, 5).filter((job) => mentionsCompany(job.descriptionPlain || "", company.name, company.website)).length >= Math.min(2, ashby.jobs.length)) return { provider: "ashby", token };
     const lever = await get(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json&limit=5`).catch(() => null);
-    if (Array.isArray(lever) && lever.length && lever.some((job) => mentionsCompany(`${job.descriptionPlain} ${job.additionalPlain}`, company.name))) return { provider: "lever", token };
+    if (Array.isArray(lever) && lever.length && lever.filter((job) => mentionsCompany(`${job.descriptionPlain} ${job.additionalPlain}`, company.name, company.website)).length >= Math.min(2, lever.length)) return { provider: "lever", token };
   }
   return null;
 }
