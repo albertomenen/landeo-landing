@@ -60,6 +60,7 @@ export function regionalPlans(region: PriceRegion, locale: "es" | "en") {
   const proUnit = minor.pro / planApplications.pro;
   return {
     region,
+    currency: regions[region].currency,
     plans,
     byId: Object.fromEntries(plans.map((plan) => [plan.id, plan])) as Record<PlanId, RegionalPlan>,
     /** How much cheaper each Pro application is than a Starter one, in %. */
@@ -67,7 +68,7 @@ export function regionalPlans(region: PriceRegion, locale: "es" | "en") {
     /** Three months of Pro, and what Sprint saves against it. */
     sprintWas: fmt(minor.pro * 3),
     sprintSaving: fmt(minor.pro * 3 - minor.sprint),
-    /** Sprint spread over its three months, rounded down (89,99 € → 29,99 €). */
-    sprintMonthly: fmt(Math.floor(minor.sprint / 3)),
+    /** Sprint spread over its three months: 89,99 € → 29,99 €, MX$333, COP 50.000. */
+    sprintMonthly: fmt(regions[region].currency === "COP" ? Math.round(minor.sprint / 3 / 100000) * 100000 : Math.floor(minor.sprint / 3)),
   };
 }

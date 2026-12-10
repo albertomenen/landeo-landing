@@ -1,3 +1,5 @@
+import {countryFromHeaders} from "./geo-country";
+
 export type LandingLocale="es"|"en";
 
 const spanishSpeakingCountries=new Set([
@@ -5,7 +7,7 @@ const spanishSpeakingCountries=new Set([
 ]);
 
 export function detectLandingLocale(requestHeaders:{get(name:string):string|null}):LandingLocale{
-  const country=(requestHeaders.get("cf-ipcountry")??requestHeaders.get("x-vercel-ip-country")??"").toUpperCase();
+  const country=countryFromHeaders(requestHeaders)??"";
   if(spanishSpeakingCountries.has(country)) return "es";
   const accepted=requestHeaders.get("accept-language")??"";
   if(/(^|,)\s*es(?:-|;|,|$)/i.test(accepted)) return "es";

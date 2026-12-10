@@ -64,7 +64,7 @@ import { applicationGuide, deliveryState, type DeliveryKey } from "../lib/applic
 import { nextProfileForm, type ProfileFormValues } from "../lib/profile-form";
 import { trackProductEvent } from "../lib/analytics";
 import { regionalPlans } from "../lib/regional-pricing";
-import { loadPriceRegion, usePriceRegion } from "../lib/use-price-region";
+import { loadPriceRegion, usePriceRegionState } from "../lib/use-price-region";
 
 export type ProductView =
   | "jobs"
@@ -2015,14 +2015,20 @@ function Paywall({
   const submitting = useRef(false);
   const dialog = useRef<HTMLElement>(null);
   const checkoutButton = useRef<HTMLButtonElement>(null);
-  const eventContext = useMemo(() => ({source,capability,paywall_layout:"job_context"}),[source,capability]);
+  // Prices follow the visitor's country (Mexico and Colombia pay in local currency).
+  const { region: priceRegion, ready: priceRegionReady } = usePriceRegionState();
+  const regional = regionalPlans(priceRegion, es ? "es" : "en");
+  // Region and currency go on every paywall event so local prices can be compared in GA.
+  const eventContext = useMemo(() => ({source,capability,paywall_layout:"job_context",price_region:priceRegion,currency:regional.currency}),[source,capability,priceRegion,regional.currency]);
+  const planPrice = (id: "starter" | "pro" | "sprint") => regional.byId[id].minor / 100;
 
+  // Wait for the region so the first paywall event carries the right currency.
   useEffect(()=>{
-    if(!preview)trackProductEvent("paywall_opened",eventContext);
-  },[eventContext,preview]);
+    if(!preview&&priceRegionReady)trackProductEvent("paywall_opened",eventContext);
+  },[eventContext,preview,priceRegionReady]);
   useEffect(()=>{
     const button=checkoutButton.current;
-    if(preview||!button||typeof IntersectionObserver==="undefined")return;
+    if(preview||!priceRegionReady||!button||typeof IntersectionObserver==="undefined")return;
     const observer=new IntersectionObserver(entries=>{
       if(!entries.some(entry=>entry.intersectionRatio>=.75))return;
       trackProductEvent("paywall_checkout_cta_visible",eventContext);
@@ -2030,7 +2036,7 @@ function Paywall({
     },{threshold:.75});
     observer.observe(button);
     return ()=>observer.disconnect();
-  },[eventContext,preview]);
+  },[eventContext,preview,priceRegionReady]);
   useEffect(()=>{
     const previous=document.activeElement;
     dialog.current?.focus({preventScroll:true});
@@ -2039,9 +2045,6 @@ function Paywall({
     };
   },[]);
 
-  // Prices follow the visitor's country (Mexico and Colombia pay in local currency).
-  const priceRegion = usePriceRegion();
-  const regional = regionalPlans(priceRegion, es ? "es" : "en");
   const { starter, pro, sprint } = regional.byId;
   const plans = es ? [
     { id: "starter" as const, name: "Starter", price: starter.price, period: "al mes", detail: "Hasta 50 candidaturas al mes", note: `${starter.perApplication} por candidatura`, saving: false, was: "" },
@@ -2081,7 +2084,7 @@ function Paywall({
     setError("");
     try {
       try { window.localStorage.setItem("landeo-selected-plan", selectedPlan); } catch { /* The selected plan is also passed explicitly. */ }
-      trackProductEvent("paywall_checkout_clicked",{...eventContext,plan:selectedPlan});
+      trackProductEvent("paywall_checkout_clicked",{...eventContext,plan:selectedPlan,price:planPrice(selectedPlan)});
       await startStripe("checkout", selectedPlan);
     } catch (value) {
       trackProductEvent("stripe_checkout_failed",{...eventContext,plan:selectedPlan,source:"paywall"});
@@ -2157,7 +2160,7 @@ function Paywall({
                 return <m.label key={plan.id} className={active?"selected":""} whileTap={{scale:0.99}}>
                   <input type="radio" name="landeo-plan" value={plan.id} checked={active} onChange={()=>{
                     setSelectedPlan(plan.id);setError("");setPreviewNotice("");
-                    if(!preview)trackProductEvent("paywall_plan_selected",{...eventContext,plan:plan.id});
+                    if(!preview)trackProductEvent("paywall_plan_selected",{...eventContext,plan:plan.id,price:planPrice(plan.id)});
                   }} />
                   <span className="plan-picker-radio" aria-hidden="true">{active?"✓":""}</span>
                   <span className="plan-picker-name"><strong>{plan.name}</strong><small>{plan.detail}</small><em className={plan.saving?"is-saving":""}>{plan.note}</em></span>

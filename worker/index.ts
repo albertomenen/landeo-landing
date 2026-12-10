@@ -48,6 +48,15 @@ const worker = {
       }, allowedWidths);
     }
 
+    // The hosting proxy in front of this worker drops CF-IPCountry, so pass the
+    // visitor's country on from Cloudflare's own request metadata.
+    const country = (request as Request & { cf?: { country?: unknown } }).cf?.country;
+    if (typeof country === "string" && country) {
+      const headers = new Headers(request.headers);
+      headers.set("x-landeo-country", country);
+      request = new Request(request, { headers });
+    }
+
     return handler.fetch(request, env, ctx);
   },
 };
