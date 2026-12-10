@@ -57,11 +57,14 @@ import { SupportChat } from "./SupportChat";
 import { OnboardingIcon } from "./OnboardingIcon";
 import { DashboardTour } from "./DashboardTour";
 import { CheckoutTourDemoView } from "./CheckoutTourDemoView";
+import { MarketingResultsView } from "./MarketingResultsView";
 import { dashboardCopy, type DashboardLocale } from "../lib/dashboard-i18n";
 import { marketingDemoApplications, marketingDemoJobs } from "../lib/marketing-demo";
 import { applicationGuide, deliveryState, type DeliveryKey } from "../lib/application-guidance";
 import { nextProfileForm, type ProfileFormValues } from "../lib/profile-form";
 import { trackProductEvent } from "../lib/analytics";
+import { regionalPlans } from "../lib/regional-pricing";
+import { loadPriceRegion, usePriceRegion } from "../lib/use-price-region";
 
 export type ProductView =
   | "jobs"
@@ -71,7 +74,8 @@ export type ProductView =
   | "notifications"
   | "profile"
   | "universal"
-  | "cover-letter";
+  | "cover-letter"
+  | "results";
 type ApplicationFlowState = {
   job: Job;
   phase: "preparing" | "review" | "no_letter" | "submitting" | "result" | "error";
@@ -422,6 +426,7 @@ export default function ProductApp({
   paywallPreview?: boolean;
 }) {
   const [locale, setLocale] = useState<DashboardLocale>(initialLocale??"es");
+  useEffect(() => { void loadPriceRegion(); }, []);
   const [activeView, setActiveView] = useState<ProductView>(view);
   const [mobileNav, setMobileNav] = useState(false);
   const [checkoutTourOpen, setCheckoutTourOpen] = useState(checkoutTour);
@@ -612,7 +617,9 @@ export default function ProductApp({
     : displayName(user, profile, locale);
   const initialsValue = initials(name) || "L";
   const currentView =
-    activeView === "jobs" ? (
+    demo && activeView === "results" ? (
+      <MarketingResultsView />
+    ) : activeView === "jobs" ? (
       <JobsView
         user={user}
         profile={profile}
@@ -691,6 +698,18 @@ export default function ProductApp({
               {(pro || demo) && <b>Pro</b>}
             </m.div>
             <nav aria-label={t.chrome.navigation}>
+              {demo && (
+                <Link
+                  href="/demo/marketing/results"
+                  data-no-transition="true"
+                  onClick={(event) => navigateDashboard(event, "results", "/demo/marketing/results")}
+                  className={activeView === "results" ? "active" : ""}
+                >
+                  {activeView === "results" && <span className="sidebar-active-glow" />}
+                  <i><UiIcon name="calendar" /></i>
+                  <span>{localized(locale, "Resultados", "Results")}</span>
+                </Link>
+              )}
               {nav.map((item, position) => (
                 <Link
                   key={item.id}
@@ -2020,14 +2039,18 @@ function Paywall({
     };
   },[]);
 
+  // Prices follow the visitor's country (Mexico and Colombia pay in local currency).
+  const priceRegion = usePriceRegion();
+  const regional = regionalPlans(priceRegion, es ? "es" : "en");
+  const { starter, pro, sprint } = regional.byId;
   const plans = es ? [
-    { id: "starter" as const, name: "Starter", price: "14,99 €", period: "al mes", detail: "Hasta 50 candidaturas al mes", note: "0,30 € por candidatura", saving: false, was: "" },
-    { id: "pro" as const, name: "Pro", price: "34,99 €", period: "al mes", detail: "Hasta 200 candidaturas al mes", note: "0,17 € por candidatura · 42 % menos", saving: true, was: "" },
-    { id: "sprint" as const, name: "Sprint", price: "89,99 €", period: "cada 3 meses", detail: "Hasta 600 en 3 meses", note: "Ahorras 14,98 € vs. Pro", saving: true, was: "104,97 €" },
+    { id: "starter" as const, name: "Starter", price: starter.price, period: "al mes", detail: "Hasta 50 candidaturas al mes", note: `${starter.perApplication} por candidatura`, saving: false, was: "" },
+    { id: "pro" as const, name: "Pro", price: pro.price, period: "al mes", detail: "Hasta 200 candidaturas al mes", note: `${pro.perApplication} por candidatura · ${regional.proDiscountPercent} % menos`, saving: true, was: "" },
+    { id: "sprint" as const, name: "Sprint", price: sprint.price, period: "cada 3 meses", detail: "Hasta 600 en 3 meses", note: `Ahorras ${regional.sprintSaving} vs. Pro`, saving: true, was: regional.sprintWas },
   ] : [
-    { id: "starter" as const, name: "Starter", price: "€14.99", period: "per month", detail: "Up to 50 applications a month", note: "€0.30 per application", saving: false, was: "" },
-    { id: "pro" as const, name: "Pro", price: "€34.99", period: "per month", detail: "Up to 200 applications a month", note: "€0.17 per application · 42% less", saving: true, was: "" },
-    { id: "sprint" as const, name: "Sprint", price: "€89.99", period: "every 3 months", detail: "Up to 600 over 3 months", note: "Save €14.98 vs. Pro", saving: true, was: "€104.97" },
+    { id: "starter" as const, name: "Starter", price: starter.price, period: "per month", detail: "Up to 50 applications a month", note: `${starter.perApplication} per application`, saving: false, was: "" },
+    { id: "pro" as const, name: "Pro", price: pro.price, period: "per month", detail: "Up to 200 applications a month", note: `${pro.perApplication} per application · ${regional.proDiscountPercent}% less`, saving: true, was: "" },
+    { id: "sprint" as const, name: "Sprint", price: sprint.price, period: "every 3 months", detail: "Up to 600 over 3 months", note: `Save ${regional.sprintSaving} vs. Pro`, saving: true, was: regional.sprintWas },
   ];
   const pitch = es ? [
     { icon: "zap", title: "Aplica automáticamente por ti", body: "Adapta tu CV y tu carta a cada oferta y la envía." },

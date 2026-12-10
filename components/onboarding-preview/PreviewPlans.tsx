@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "../SafeLink";
 import { currentUser, loadProfile, startStripe } from "../../lib/landeo";
 import { previewPlans as plans } from "../../lib/onboarding-preview-plans";
+import { regionalPlans } from "../../lib/regional-pricing";
+import { usePriceRegion } from "../../lib/use-price-region";
 import { previewJobs } from "./catalogue";
 import { readDraft } from "./draft";
 import styles from "./plans.module.css";
@@ -63,7 +65,10 @@ export default function PreviewPlans({locale,demo,experiment=false}:{locale:"es"
     return ()=>window.clearInterval(interval);
   },[signedIn]);
   const chosen=plans.find(plan=>plan.id===selected)??plans[1];
-  const price=(cents:number)=>new Intl.NumberFormat(locale==="es"?"es-ES":"en-IE",{style:"currency",currency:"EUR"}).format(cents/100);
+  // Mexico and Colombia see (and pay) local prices; everyone else sees euros.
+  const priceRegion=usePriceRegion();
+  const {byId:regional,sprintSaving}=regionalPlans(priceRegion,locale);
+  const price=(id:(typeof plans)[number]["id"])=>regional[id].price;
   const period=(months:number)=>months===1?t("al mes","per month"):t("cada 3 meses","every 3 months");
   const sent=Math.min(exampleJobs.length,Math.max(0,animationStep-1));
   const stage=animationStep===0?0:animationStep>exampleJobs.length?2:1;
@@ -130,13 +135,13 @@ export default function PreviewPlans({locale,demo,experiment=false}:{locale:"es"
           {plans.map(plan=><label className={styles.plan} data-selected={selected===plan.id} key={plan.id}>
             <input type="radio" name="preview-plan" value={plan.id} checked={selected===plan.id} disabled={opening} onChange={()=>{setSelected(plan.id);setMessage("")}}/>
             <span><strong>{plan.name}</strong><small>{t(`Hasta ${plan.applications} candidaturas ${period(plan.months)}`,`Up to ${plan.applications} applications ${period(plan.months)}`)}</small>
-              <span className={styles.value}>{plan.id==="starter"?t("Menor cuota para empezar","Lowest upfront price"):plan.id==="pro"?t("Cuadruplica las candidaturas de Starter","4× as many applications as Starter"):t(`Ahorra ${price(plans[1].cents*3-plan.cents)} frente a 3 meses de Pro`,`Save ${price(plans[1].cents*3-plan.cents)} versus 3 months of Pro`)}</span>
+              <span className={styles.value}>{plan.id==="starter"?t("Menor cuota para empezar","Lowest upfront price"):plan.id==="pro"?t("Cuadruplica las candidaturas de Starter","4× as many applications as Starter"):t(`Ahorra ${sprintSaving} frente a 3 meses de Pro`,`Save ${sprintSaving} versus 3 months of Pro`)}</span>
             </span>
-            <span className={styles.price}><strong>{price(plan.cents)}</strong><small>{period(plan.months)}</small></span>
+            <span className={styles.price}><strong>{price(plan.id)}</strong><small>{period(plan.months)}</small></span>
           </label>)}
         </fieldset>
         <div className={styles.purchase}>
-          <div className={styles.selection}><strong>{chosen.name}</strong><span>{price(chosen.cents)} {period(chosen.months)}</span></div>
+          <div className={styles.selection}><strong>{chosen.name}</strong><span>{price(chosen.id)} {period(chosen.months)}</span></div>
           <button type="button" disabled={opening} onClick={openCheckout}>{opening?t("Abriendo Stripe…","Opening Stripe…"):t("Continuar a Stripe","Continue to Stripe")}</button>
           {message&&<p role="alert">{message}</p>}
           <p>{t("Renovación automática. Puedes cancelarla desde tu perfil.","Renews automatically. Cancel renewal from your profile.")}</p>

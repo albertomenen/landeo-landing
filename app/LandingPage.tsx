@@ -2,6 +2,7 @@
 
 import {useEffect,useState,type MouseEvent} from "react";
 import Link from "../components/SafeLink";
+import SignupLink from "../components/SignupLink";
 import type {LandingLocale} from "../lib/locale";
 
 const copy={
@@ -237,7 +238,7 @@ export default function LandingPage({initialLocale}:{initialLocale:LandingLocale
             <i />
             <button type="button" className={locale==="en"?"active":""} aria-pressed={locale==="en"} onClick={()=>changeLocale("en")}>EN</button>
           </div>
-          <Link className="nav-cta" href="/signup">{t.nav.start}</Link>
+          <SignupLink className="nav-cta">{t.nav.start}</SignupLink>
         </nav>
       </header>
 
@@ -247,7 +248,7 @@ export default function LandingPage({initialLocale}:{initialLocale:LandingLocale
           <h1>{t.hero.title} <em>{t.hero.accent}</em></h1>
           <p className="hero-lead">{t.hero.lead}</p>
           <div className="hero-actions">
-            <Link className="button button-primary" href="/signup">{t.hero.primary} <span>→</span></Link>
+            <SignupLink className="button button-primary">{t.hero.primary} <span>→</span></SignupLink>
             <a className="button button-ghost" href="#how-it-works" data-no-transition="true" onClick={showHowItWorks}>{t.hero.secondary} <span>↓</span></a>
           </div>
           <div className="trust-row">
@@ -334,7 +335,7 @@ export default function LandingPage({initialLocale}:{initialLocale:LandingLocale
         <div className="pain-grid">
           <div className="pain-copy">
             <p>{t.pain.text}</p>
-            <Link className="text-link" href="/signup">{t.pain.cta} <span>→</span></Link>
+            <SignupLink className="text-link">{t.pain.cta} <span>→</span></SignupLink>
           </div>
           <div className="pain-list">
             {t.pain.items.map((pain,index)=><div key={pain}><b>{String(index+1).padStart(2,"0")}</b><span>{pain}</span><i>×</i></div>)}
@@ -396,7 +397,7 @@ export default function LandingPage({initialLocale}:{initialLocale:LandingLocale
       <section className="final-cta">
         <span className="section-kicker">{t.final.kicker}</span>
         <h2>{t.final.title}<br /><em>{t.final.accent}</em></h2>
-        <Link className="button button-lime" href="/signup">{t.final.cta} <span>→</span></Link>
+        <SignupLink className="button button-lime">{t.final.cta} <span>→</span></SignupLink>
         <small>{t.final.note}</small>
       </section>
 

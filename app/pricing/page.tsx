@@ -2,6 +2,7 @@ import type {Metadata} from "next";
 import {headers} from "next/headers";
 import {detectLandingLocale} from "../../lib/locale";
 import PricingPage from "./PricingPage";
+import {priceRegion} from "../../lib/regional-pricing";
 
 export async function generateMetadata():Promise<Metadata>{
   const locale=detectLandingLocale(await headers());
@@ -11,6 +12,8 @@ export async function generateMetadata():Promise<Metadata>{
 }
 
 export default async function Pricing(){
-  const locale=detectLandingLocale(await headers());
-  return <PricingPage initialLocale={locale}/>;
+  const requestHeaders=await headers();
+  const locale=detectLandingLocale(requestHeaders);
+  const region=priceRegion(requestHeaders.get("cf-ipcountry")??requestHeaders.get("x-vercel-ip-country"));
+  return <PricingPage initialLocale={locale} initialRegion={region}/>;
 }

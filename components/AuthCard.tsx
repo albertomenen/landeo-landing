@@ -17,7 +17,8 @@ export default function AuthCard({mode,preview=false,onboardingExperiment=false,
   const[code,setCode]=useState("");const[sent,setSent]=useState(false);
   const[loading,setLoading]=useState(false);const[error,setError]=useState("");
   const[resendIn,setResendIn]=useState(0);const[inAppBrowser,setInAppBrowser]=useState(false);
-  const[oauthProviders,setOauthProviders]=useState<OAuthProviderAvailability>({google:false,apple:false});
+  // Google is verified for this project: show it at once instead of after the settings round-trip (slow networks saw an email-only form). The check still hides it if Supabase reports it disabled.
+  const[oauthProviders,setOauthProviders]=useState<OAuthProviderAvailability>({google:true,apple:false});
   const redirectTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const operation=useRef(false);
   const codeForm=useRef<HTMLFormElement|null>(null);

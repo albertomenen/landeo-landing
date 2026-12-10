@@ -13,6 +13,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
+    // Kept out of search results: it took sitelink clicks that rarely converted.
+    robots: { index: false, follow: true },
     openGraph: { title, description, images: [] },
     twitter: { title, description, images: [] },
   };

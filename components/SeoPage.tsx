@@ -1,5 +1,6 @@
 import type {ReactNode} from "react";
 import Link from "./SafeLink";
+import SignupLink from "./SignupLink";
 import {Brand} from "./Brand";
 import {SITE_ORIGIN,type Faq} from "../lib/seo-content";
 
@@ -24,7 +25,7 @@ export function FaqSection({faqs}:{faqs:Faq[]}){
 }
 
 export function SeoCta({title,text}:{title:string;text:string}){
-  return <aside className="seo-cta"><h2>{title}</h2><p>{text}</p><Link href="/signup" className="seo-cta-button">Crear mi perfil gratis →</Link></aside>;
+  return <aside className="seo-cta"><h2>{title}</h2><p>{text}</p><SignupLink className="seo-cta-button">Crear mi perfil gratis →</SignupLink></aside>;
 }
 
 export default function SeoPage({crumbs,children}:{crumbs:Array<{name:string;href?:string}>;children:ReactNode}){
