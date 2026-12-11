@@ -107,6 +107,8 @@ const domainOf = (value) => { try { return new URL(value).hostname.replace(/^www
 // Low-skill or gig work that is not a qualified job: annotation/AI-training tasks,
 // surveys, data entry, call centres, delivery and similar.
 const UNQUALIFIED = /data annotat|annotator|\blabell?er\b|ai (trainer|training|tutor)|\b(response|search|ads|search quality) (evaluator|rater)\b|\brater\b|internet assessor|search engine evaluator|(ads|search|map) quality (rater|analyst|evaluator)|\btranscri(ber|ption)\b|record (first-person |everyday |)?videos?|first-person videos|micro-?tasks?|paid (surveys?|studies)|focus group|mystery shop|user testing participant|content moderat|chat (moderator|operator|support agent)|virtual assistant|data entry|call cent(er|re)|telemarket|appointment setter|cold call|commission[- ]only|\bdriver\b|delivery (rider|associate)|warehouse|cashier|retail associate|\bbabysit|nanny|caregiver|cleaner|freelance writers? wanted|onlyfans|chatter\b/i;
+// Recruiting intermediaries and AI-training/gig platforms are not employers.
+const NOT_EMPLOYER = /^(jobgether|mercor|appen|telus (digital|international)|toloka|peroptyx|outlier( ai)?|dataannotation(\.tech)?|remotasks|alignerr|clickworker|crossing hurdles|braintrust|turing)$/i;
 const isQualified = (title, description = "") => !UNQUALIFIED.test(title) && !/\b(no experience (needed|required)|earn \$?\d+ (per|an) hour from home|work from your phone)\b/i.test(String(description).slice(0, 3000));
 
 const JUNK_TITLE = /talent (community|pool|network)|future opportunit|general application|expression of interest|register.*interest|open application|spontaneous application|don.t see (a|the) (role|job)|join our (talent|community)/i;
@@ -416,19 +418,26 @@ function slugCandidates(name, website) {
 // verified by a board that only says "Notable".
 function mentionsCompany(text, name, website) {
   const haystack = ` ${norm(text)} `;
-  const full = norm(name.replace(/,?\s*(inc|llc|ltd)\.?$/i, ""));
+  const full = norm(String(name || "").replace(/,?\s*(inc|llc|ltd)\.?$/i, ""));
   const domain = domainOf(website);
   return (full.length >= 4 && haystack.includes(` ${full} `)) || Boolean(domain && String(text).toLowerCase().includes(domain));
 }
 
 async function discoverBoard(company) {
+  // Short one-word names ("Icon", "Pearl") are shared by many companies: those
+  // need the company's own domain as evidence, not just the name.
+  const ambiguous = !/\s/.test(norm(company.name)) && norm(company.name).length <= 6;
+  const domain = domainOf(company.website);
+  if (ambiguous && !domain) return null;
+  const nameForMention = ambiguous ? "" : company.name;
   for (const token of slugCandidates(company.name, company.website)) {
     const gh = await get(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}`).catch(() => null);
-    if (gh?.name && norm(gh.name).replace(/\s+/g, "") === norm(company.name).replace(/\s+/g, "")) return { provider: "greenhouse", token };
+    if (gh?.name && norm(gh.name).replace(/\s+/g, "") === norm(company.name).replace(/\s+/g, "")
+      && (!ambiguous || domain.split(".")[0] === token.toLowerCase())) return { provider: "greenhouse", token };
     const ashby = await get(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`).catch(() => null);
-    if (ashby?.jobs?.length && ashby.jobs.slice(0, 5).filter((job) => mentionsCompany(job.descriptionPlain || "", company.name, company.website)).length >= Math.min(2, ashby.jobs.length)) return { provider: "ashby", token };
+    if (ashby?.jobs?.length && ashby.jobs.slice(0, 5).filter((job) => mentionsCompany(job.descriptionPlain || "", nameForMention, company.website)).length >= Math.min(2, ashby.jobs.length)) return { provider: "ashby", token };
     const lever = await get(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json&limit=5`).catch(() => null);
-    if (Array.isArray(lever) && lever.length && lever.filter((job) => mentionsCompany(`${job.descriptionPlain} ${job.additionalPlain}`, company.name, company.website)).length >= Math.min(2, lever.length)) return { provider: "lever", token };
+    if (Array.isArray(lever) && lever.length && lever.filter((job) => mentionsCompany(`${job.descriptionPlain} ${job.additionalPlain}`, nameForMention, company.website)).length >= Math.min(2, lever.length)) return { provider: "lever", token };
   }
   return null;
 }
@@ -963,7 +972,7 @@ collected.sort((a, b) => tierRank[a.tier] - tierRank[b.tier] || rank[a.verificat
 const selected = [], seen = new Set(), perCompany = new Map();
 for (const job of collected) {
   if (!job.company || !job.title || !job.externalId || !job.sourceUrl || JUNK_TITLE.test(job.title)) continue;
-  if (!isQualified(job.title, job.description)) { report.unqualified++; continue; }
+  if (!isQualified(job.title, job.description) || NOT_EMPLOYER.test(norm(job.company))) { report.unqualified++; continue; }
   if (!/^https:\/\//.test(job.applyUrl || job.sourceUrl)) continue;
   const posting = postingIdentity(job.applyUrl) || postingIdentity(job.sourceUrl);
   const fp = fingerprint(job.company, job.title);
