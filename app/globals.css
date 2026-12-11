@@ -12535,3 +12535,45 @@ h1 em:after {
 .paywall-modal.plan-picker-modal .plan-picker-main h2 { font-weight: 800; }
 .plan-pitch-logos img[alt="Typeform"] { height: 28px; }
 .plan-pitch-logos img[alt="Apple"] { height: 24px; }
+
+/* Previous / next between job cards (browse without discarding). */
+.deck-count {
+  align-items: center;
+  min-height: 30px;
+  height: auto;
+}
+.deck-nav {
+  display: flex;
+  gap: 6px;
+}
+.deck-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.deck-nav button:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--mint);
+}
+.deck-nav button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(59, 127, 90, 0.16);
+}
+.deck-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (max-width: 420px) {
+  .deck-nav button span { display: none; }
+  .deck-nav button { padding: 0 14px; font-size: 1rem; }
+}

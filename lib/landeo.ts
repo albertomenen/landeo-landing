@@ -71,6 +71,18 @@ function cacheKey(limit:number,options:JobLoadOptions){
   return JSON.stringify({limit,includeDismissed:Boolean(options.includeDismissed),includeWorldwide:Boolean(options.includeWorldwide),search:options.search?.trim().toLowerCase()??"",careerLevel:options.careerLevel??"all",language:options.language??"all"});
 }
 function clearDashboardCaches(){jobsCache.clear();applicationsCache.clear();savedJobsCache.clear()}
+
+/** Thrown when a step that should take seconds is still pending. */
+export class LoadTimeoutError extends Error{constructor(message="La carga está tardando demasiado."){super(message);this.name="LoadTimeoutError"}}
+/** Rejects after `ms` instead of waiting forever: a stuck auth lock or request
+ * otherwise left the jobs screen loading for minutes (seen in Clarity, Dec 2026). */
+export function withTimeout<T>(promise:Promise<T>,ms:number):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  return Promise.race([promise,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new LoadTimeoutError()),ms)})]).finally(()=>clearTimeout(timer));
+}
+type SessionResult=Awaited<ReturnType<ReturnType<typeof createSupabaseBrowserClient>["auth"]["getSession"]>>;
+/** Drops cached and in-flight job loads so the next call starts fresh. */
+export function forgetJobsCache(){jobsCache.clear()}
 const defaultUniversal=(user?:User|null):UniversalProfile=>({version:1,firstName:String(user?.user_metadata?.full_name??"").split(/\s+/)[0]??"",lastName:String(user?.user_metadata?.full_name??"").split(/\s+/).slice(1).join(" "),addressLine:"",city:"",country:"España",postalCode:"",githubUrl:"",websiteUrl:"",salaryCurrency:"EUR",availability:"",noticePeriod:"",workAuthorizationCountries:["España"],visaRequirement:"No necesito visado",willingToRelocate:false,languages:[],lastCompany:"",lastTitle:"",yearsExperience:0,generalMotivation:"",openToInternship:false,universityAgreement:"No aplica",privacyConsent:false,automaticApplicationConsent:false});
 
 function workMode(value:string|null):Job["workMode"]{const normalized=(value??"").toLowerCase();if(normalized.includes("remot"))return"remote";if(normalized.includes("híbr")||normalized.includes("hybrid"))return"hybrid";return"onsite"}
@@ -134,7 +146,7 @@ export async function deleteCurrentAccount(){const client=createSupabaseBrowserC
 async function loadJobsFresh(limit=120,options:JobLoadOptions={},onInitialJobs?:(jobs:Job[])=>void){
   const client=createSupabaseBrowserClient();
   const salaryRatesPromise=loadSalaryRates();
-  const {data:session}=await client.auth.getSession();
+  const {data:session}=await withTimeout<SessionResult>(client.auth.getSession(),8_000);
   let hidden=new Set<string>();let hiddenFingerprintsReady:Promise<Set<string>>=Promise.resolve(new Set());let candidateCity="",candidateCountry="";let matchProfile:MatchProfile|null=null;
   if(session.session?.user){
     const[{data:swipes},{data:applications},{data:profile}]=await Promise.all([
@@ -273,7 +285,7 @@ async function loadJobsFresh(limit=120,options:JobLoadOptions={},onInitialJobs?:
 }
 
 export async function loadJobs(limit=120,options:JobLoadOptions={},onInitialJobs?:(jobs:Job[])=>void){
-  const{data}=await createSupabaseBrowserClient().auth.getSession();
+  const{data}=await withTimeout<SessionResult>(createSupabaseBrowserClient().auth.getSession(),8_000);
   const key=`${data.session?.user.id??"anonymous"}:${cacheKey(limit,options)}`;const cached=jobsCache.get(key);
   if(cached&&cached.expiresAt>Date.now()){
     if(onInitialJobs){if(cached.initialJobs)onInitialJobs(cached.initialJobs);else cached.listeners.add(onInitialJobs)}
@@ -300,6 +312,18 @@ export async function submitApplication(jobId:string,answers:Record<string,unkno
   if(error instanceof FunctionsHttpError){const payload=await error.context.json().catch(()=>null)as{message?:string}|null;throw new Error(payload?.message||"El servidor no pudo procesar la candidatura.")}
   if(error)throw new Error(error.message||"No se pudo conectar con el servidor de candidaturas.");
   clearDashboardCaches();return data as ApplyOutcome;
+}
+
+/** Applications a web user without a plan can still send (the server allows 3).
+ * One already sent for this job never uses another. Must match submit-application. */
+export const FREE_WEB_APPLICATIONS=3;
+export async function freeApplicationsLeft(jobId?:string):Promise<number>{
+  const user=await currentUser();if(!user)return 0;
+  const{data,error}=await createSupabaseBrowserClient().from("applications").select("job_id").eq("user_id",user.id).neq("status","failed");
+  if(error)return FREE_WEB_APPLICATIONS; // The server still enforces the limit.
+  const used=new Set((data??[]).map((row:{job_id:string})=>row.job_id));
+  if(jobId&&used.has(jobId))return Math.max(1,FREE_WEB_APPLICATIONS-used.size+1);
+  return Math.max(0,FREE_WEB_APPLICATIONS-used.size);
 }
 
 export async function prepareCoverLetter(jobId:string):Promise<CoverLetterPreview>{

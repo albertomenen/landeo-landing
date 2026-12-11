@@ -72,7 +72,7 @@ export const dashboardCopy = {
       automaticArchiveEmptyDetail:
         "Publicaremos más cuando exista un canal de envío compatible y verificado.",
       viewAllJobs: "Ver todas las ofertas",
-      pass: "Pasar",
+      pass: "No me interesa",
       save: "Guardar",
       applying: "Procesando",
       apply: "Postularme",
@@ -210,7 +210,7 @@ export const dashboardCopy = {
       automaticArchiveEmptyDetail:
         "We’ll add more when a compatible, verified submission channel is available.",
       viewAllJobs: "View all jobs",
-      pass: "Pass",
+      pass: "Not for me",
       save: "Save",
       applying: "Applying",
       apply: "Apply",

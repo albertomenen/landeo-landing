@@ -82,7 +82,7 @@ const tourCopy = {
         icon: "↔",
         eyebrow: "1 · ELIGE",
         title: "Una oferta cada vez",
-        body: "Mira puesto, salario y encaje. ¿No te convence? Pulsa Pasar y verás la siguiente. Con los filtros de la izquierda eliges país, modalidad y tipo de envío.",
+        body: "Mira puesto, salario y encaje. Muévete con Anterior y Siguiente (o las flechas). Si una no te encaja, pulsa No me interesa y no volverá a salir.",
       },
       {
         selector: '[data-tour="application-channel"]',
@@ -129,7 +129,7 @@ const tourCopy = {
         icon: "↔",
         eyebrow: "1 · PICK",
         title: "One job at a time",
-        body: "Check the role, salary and match. Not for you? Tap Pass to see the next one. Use the filters on the left for country, work setup and how it's sent.",
+        body: "Check the role, salary and match. Move with Previous and Next (or the arrow keys). If one isn't for you, tap Not for me and it won't come back.",
       },
       {
         selector: '[data-tour="application-channel"]',

@@ -139,6 +139,19 @@ async function hasApplicationAccess(admin: any, userId: string, platform?: Appli
   return hasRevenueCatApplicationAccess(userId, platform);
 }
 
+// Web users without a plan can send this many applications to try Landeo.
+// Every application that did not fail counts; one already sent for this job
+// (a retry or the cover-letter preview) never uses another.
+const FREE_WEB_APPLICATIONS = 3;
+
+async function hasFreeApplication(admin: any, userId: string, jobId: string) {
+  const { data, error } = await admin.from("applications").select("job_id")
+    .eq("user_id", userId).neq("status", "failed");
+  if (error) return false;
+  const used = new Set((data ?? []).map((row: { job_id: string }) => row.job_id));
+  return used.has(jobId) || used.size < FREE_WEB_APPLICATIONS;
+}
+
 async function addEvent(
   admin: any,
   applicationId: string,
@@ -242,7 +255,10 @@ Deno.serve(async (request) => {
     if (!body.jobId) {
       return json({ status: "failed", message: "Falta la oferta." }, 400);
     }
-    if (!await hasApplicationAccess(admin, userData.user.id, body.platform)) {
+    const canApply = await hasApplicationAccess(admin, userData.user.id, body.platform) ||
+      (body.platform === "web" && !isScheduledAutoApply &&
+        await hasFreeApplication(admin, userData.user.id, body.jobId));
+    if (!canApply) {
       return json({
         status: "failed",
         message: "Necesitas Landeo Pro para enviar candidaturas.",
@@ -594,43 +610,13 @@ Deno.serve(async (request) => {
 
       const today = new Date();
       today.setUTCHours(0, 0, 0, 0);
-      const [{ count: userEmailCount }, { count: domainEmailCount }] =
-        await Promise
-          .all([
-            admin.from("applications").select("id", {
-              count: "exact",
-              head: true,
-            }).eq("user_id", userData.user.id).neq("id", application.id).eq(
-              "delivery_channel",
-              "email",
-            ).in("status", ["queued", "processing", "sent"]).gte(
-              "applied_at",
-              today.toISOString(),
-            ),
-            admin.from("applications").select("id", {
-              count: "exact",
-              head: true,
-            }).eq("recipient_domain", recipientDomain).neq("id", application.id).eq(
-              "delivery_channel",
-              "email",
-            ).in("status", ["queued", "processing", "sent"]).gte(
-              "applied_at",
-              today.toISOString(),
-            ),
-          ]);
-      const userLimit = positiveInteger("EMAIL_USER_DAILY_LIMIT", 10);
+      const { count: domainEmailCount, error: domainCountError } = await admin.from("applications")
+        .select("id", { count: "exact", head: true })
+        .eq("recipient_domain", recipientDomain).neq("id", application.id)
+        .eq("delivery_channel", "email").in("status", ["queued", "processing", "sent"])
+        .gte("applied_at", today.toISOString());
+      if (domainCountError) throw domainCountError;
       const domainLimit = positiveInteger("EMAIL_DOMAIN_DAILY_LIMIT", 50);
-      if ((userEmailCount ?? 0) >= userLimit) {
-        await setStatus(admin, application.id, "action_required", {
-          error_message:
-            `Límite diario de ${userLimit} candidaturas por email alcanzado.`,
-        });
-        return json({
-          status: "action_required",
-          message:
-            `Has alcanzado el límite diario de ${userLimit} candidaturas por email.`,
-        }, 429);
-      }
       if ((domainEmailCount ?? 0) >= domainLimit) {
         await setStatus(admin, application.id, "action_required", {
           action_url: target.apply_url,
@@ -666,28 +652,15 @@ Deno.serve(async (request) => {
           externalReference: application.id,
         });
       }
-      // The counts above race with parallel requests. Re-check against rows
-      // that already hold a send slot (a token): every claim happens before its
-      // own re-check, so the last of any racing pair sees the others and backs
-      // off, and the daily limits can never be exceeded.
-      const [{ count: claimedByUser, error: userClaimError }, { count: claimedByDomain, error: domainClaimError }] =
-        await Promise.all([
-          admin.from("applications").select("id", { count: "exact", head: true })
-            .eq("user_id", userData.user.id).neq("id", application.id)
-            .eq("delivery_channel", "email").not("email_send_token", "is", null)
-            .gte("applied_at", today.toISOString()),
-          admin.from("applications").select("id", { count: "exact", head: true })
-            .eq("recipient_domain", recipientDomain).neq("id", application.id)
-            .eq("delivery_channel", "email").not("email_send_token", "is", null)
-            .gte("applied_at", today.toISOString()),
-        ]);
-      if (userClaimError) throw userClaimError;
+      // Re-check domain capacity after reserving the delivery slot.
+      const { count: claimedByDomain, error: domainClaimError } = await admin.from("applications")
+        .select("id", { count: "exact", head: true })
+        .eq("recipient_domain", recipientDomain).neq("id", application.id)
+        .eq("delivery_channel", "email").not("email_send_token", "is", null)
+        .gte("applied_at", today.toISOString());
       if (domainClaimError) throw domainClaimError;
-      const overUserLimit = (claimedByUser ?? 0) >= userLimit;
-      if (overUserLimit || (claimedByDomain ?? 0) >= domainLimit) {
-        const limitMessage = overUserLimit
-          ? `Has alcanzado el límite diario de ${userLimit} candidaturas por email.`
-          : "Esta empresa ha alcanzado temporalmente el límite de seguridad. Usa su web oficial.";
+      if ((claimedByDomain ?? 0) >= domainLimit) {
+        const limitMessage = "Esta empresa ha alcanzado temporalmente el límite de seguridad. Usa su web oficial.";
         await setStatus(admin, application.id, "action_required", {
           email_send_token: null,
           action_url: target.apply_url,
@@ -696,7 +669,7 @@ Deno.serve(async (request) => {
         return json({
           status: "action_required",
           message: limitMessage,
-          ...(overUserLimit ? {} : { actionUrl: target.apply_url }),
+          actionUrl: target.apply_url,
         }, 429);
       }
       await addEvent(

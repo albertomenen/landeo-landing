@@ -33,6 +33,11 @@ import {
   loadAutoApplyDashboard,
   loadApplications,
   loadJobs,
+  forgetJobsCache,
+  withTimeout,
+  LoadTimeoutError,
+  freeApplicationsLeft,
+  FREE_WEB_APPLICATIONS,
   loadProfile,
   loadSavedJobs,
   prepareCoverLetter,
@@ -91,7 +96,7 @@ type IdentitySnapshot = {
   confirmed: boolean;
 };
 type PaywallContext = {
-  source: "apply" | "application_error";
+  source: "apply" | "application_error" | "free_limit";
   job: Pick<Job, "title" | "company" | "location" | "applyCapability">;
 };
 const viewFromPath = (pathname: string): ProductView | null => {
@@ -944,6 +949,8 @@ function JobsView({
   const [cardDirection, setCardDirection] = useState(1);
   const dragStart = useRef<number | null>(null);
   const pendingApplications = useRef(new Set<string>());
+  // True while the application being sent uses one of the free ones.
+  const freeApplication = useRef(false);
   const didSwipe = useRef(false);
   useEffect(() => {
     if (!notice) return;
@@ -968,8 +975,8 @@ function JobsView({
       setRefreshing(false);
       return;
     }
+    let published = false;
     try {
-      let published = false;
       const publish = (items: Job[]) => {
         if (request !== feedRequest.current) return;
         const available = items.filter(item => !handledJobs.current.has(item.id));
@@ -988,15 +995,30 @@ function JobsView({
         });
         setLoading(false);
       };
-      publish(await loadJobs(120, {
-          includeDismissed: showAutomaticArchive,
-          includeWorldwide: true,
-          search: debouncedQuery,
-          careerLevel: careerLevel === "all" ? undefined : careerLevel,
-          language: language === "es" || language === "en" ? language : undefined,
-        }, publish));
+      const options = {
+        includeDismissed: showAutomaticArchive,
+        includeWorldwide: true,
+        search: debouncedQuery,
+        careerLevel: careerLevel === "all" ? undefined : careerLevel,
+        language: language === "es" || language === "en" ? language : undefined,
+      } as const;
+      // Never wait forever: if nothing has arrived after 20 s, start again from
+      // scratch once, then show the error panel with a retry button.
+      const attempt = () => withTimeout(loadJobs(120, options, publish), 20_000);
+      try {
+        publish(await attempt());
+      } catch (error) {
+        if (published || !(error instanceof LoadTimeoutError) || request !== feedRequest.current) throw error;
+        trackProductEvent("jobs_load_timeout", { attempt: 1 });
+        forgetJobsCache();
+        publish(await attempt());
+      }
     } catch (error) {
-      if(request === feedRequest.current){setFeedError(true);setNotice(error instanceof Error ? error.message : t.notices.loadError);}
+      // Cards already on screen stay usable if only the wider search was slow.
+      if(request === feedRequest.current && !(error instanceof LoadTimeoutError && published)){
+        if (error instanceof LoadTimeoutError) trackProductEvent("jobs_load_timeout", { attempt: 2 });
+        setFeedError(true);setNotice(error instanceof Error ? error.message : t.notices.loadError);
+      }
     } finally {
       if(request === feedRequest.current){setLoading(false);setRefreshing(false);}
     }
@@ -1059,18 +1081,26 @@ function JobsView({
       setCardDirection(direction);
       handledJobs.current.add(target.id);
       setJobs((current) => current.filter((item) => item.id !== target.id));
-      // Refill shortly before the current page runs out. Already handled
-      // jobs are excluded in Supabase, so this reveals the next catalogue
-      // page without downloading the complete database up front.
-      setIndex(0);
+      // The next job slides into the same position, so browsing carries on
+      // from here instead of jumping back to the first card.
+      setIndex((current) => Math.max(0, Math.min(current, filtered.length - 2)));
     },
-    [job, jobs.length, refill],
+    [job, filtered.length],
   );
   const restoreJob = useCallback((target: Job) => {
     handledJobs.current.delete(target.id);
     setJobs((current) => [target, ...current.filter((item) => item.id !== target.id)]);
     setIndex(0);
   }, []);
+  // Browse without discarding: people used "Pass" to move on and lost every job they skipped.
+  const goTo = useCallback((step: -1 | 1) => {
+    if (!filtered.length) return;
+    const next = Math.min(Math.max(index + step, 0), filtered.length - 1);
+    if (next === index) return;
+    setCardDirection(step === 1 ? 1 : -1);
+    setIndex(next);
+    if (step === 1 && filtered.length - next <= 5) refill();
+  }, [filtered.length, index, refill]);
   const triggerConfetti = useCallback(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     setConfettiBurst((value) => value + 1);
@@ -1155,7 +1185,10 @@ function JobsView({
         outcome: result,
         usageStatus: application?.coverLetterUsageStatus ?? null,
       }));
-      trackProductEvent("application_submission_finished",{status:result.status,capability:targetJob.applyCapability});
+      trackProductEvent("application_submission_finished",{status:result.status,capability:targetJob.applyCapability,free:freeApplication.current});
+      if (freeApplication.current) void freeApplicationsLeft().then(left => setNotice(left > 0
+        ? localized(locale, `Te ${left === 1 ? "queda 1 postulación gratis" : `quedan ${left} postulaciones gratis`}.`, `You have ${left} free application${left === 1 ? "" : "s"} left.`)
+        : localized(locale, "Has usado tus 3 postulaciones gratis.", "You've used your 3 free applications.")));
     } catch (error) {
       const message = error instanceof Error ? error.message : t.notices.applyError;
       if (/Pro|suscripci|pago/i.test(message)) {
@@ -1174,7 +1207,7 @@ function JobsView({
     } finally {
       pendingApplications.current.delete(jobId);
     }
-  }, [refresh, refill, jobs.length, removeCurrent, t.notices.applyError, triggerConfetti]);
+  }, [refresh, refill, jobs.length, locale, removeCurrent, t.notices.applyError, triggerConfetti]);
   const apply = useCallback(async () => {
     if (!job) return;
     if (demo) {
@@ -1188,10 +1221,17 @@ function JobsView({
     }
     const identity = await verifiedIdentity("job_apply");
     if (!identity) return;
+    // Without a plan, the first applications are free so people see Landeo work before paying.
     if (!identity.pro) {
-      setPaywall({source:"apply",job});
-      return;
-    }
+      const left = await freeApplicationsLeft(job.id);
+      if (left <= 0) {
+        trackProductEvent("free_applications_exhausted", { free_limit: FREE_WEB_APPLICATIONS });
+        setPaywall({source:"free_limit",job});
+        return;
+      }
+      freeApplication.current = true;
+      trackProductEvent("free_application_started", { free_left: left });
+    } else freeApplication.current = false;
     const activeProfile = identity.profile;
     const readiness = profileReadiness(activeProfile);
     if (!readiness.ready) {
@@ -1245,13 +1285,15 @@ function JobsView({
         (event.target as HTMLElement).matches("input,select,textarea,button,a")
       )
         return;
-      if (event.key === "ArrowLeft") pass();
-      if (event.key === "ArrowRight" || event.key === "Enter") apply();
+      if (event.key === "ArrowLeft") goTo(-1);
+      if (event.key === "ArrowRight") goTo(1);
+      if (event.key === "Enter") apply();
+      if (event.key.toLowerCase() === "x") pass();
       if (event.key.toLowerCase() === "s") save();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pass, apply, save, applicationFlow, paywall]);
+  }, [pass, apply, save, goTo, applicationFlow, paywall]);
   return (
     <>
       {demo && (
@@ -1474,18 +1516,16 @@ function JobsView({
                   : `0 ${t.jobs.offers}`}
               {!loading && refreshing && <span className="jobs-refresh-status" role="status"><i aria-hidden="true" />{localized(locale, "Buscando más ofertas…", "Finding more jobs…")}</span>}
             </span>
-            <div>
-              {filtered.slice(0, 8).map((_, itemIndex) => (
-                <m.i
-                  key={itemIndex}
-                  className={itemIndex === index ? "active" : ""}
-                  animate={{
-                    scale: itemIndex === index ? 1.35 : 1,
-                    opacity: itemIndex === index ? 1 : 0.48,
-                  }}
-                />
-              ))}
-            </div>
+            {filtered.length > 1 && (
+              <div className="deck-nav" role="group" aria-label={localized(locale, "Navegar entre ofertas", "Browse jobs")}>
+                <button type="button" onClick={() => goTo(-1)} disabled={index === 0} aria-label={localized(locale, "Oferta anterior", "Previous job")}>
+                  ‹ <span>{localized(locale, "Anterior", "Previous")}</span>
+                </button>
+                <button type="button" onClick={() => goTo(1)} disabled={index >= filtered.length - 1} aria-label={localized(locale, "Oferta siguiente", "Next job")}>
+                  <span>{localized(locale, "Siguiente", "Next")}</span> ›
+                </button>
+              </div>
+            )}
           </div>
           <AnimatePresence
             mode="popLayout"
@@ -1525,8 +1565,8 @@ function JobsView({
                   router.push(`/app/jobs/${job.id}`);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft") pass();
-                  if (event.key === "ArrowRight") apply();
+                  if (event.key === "ArrowLeft") { event.stopPropagation(); goTo(-1); }
+                  if (event.key === "ArrowRight") { event.stopPropagation(); goTo(1); }
                   if (event.key === "Enter") router.push(`/app/jobs/${job.id}`);
                 }}
                 onPointerDown={(event) => {
@@ -1629,7 +1669,7 @@ function JobsView({
                 <span aria-hidden="true">!</span>
                 <h2>{localized(locale,"No pudimos cargar las ofertas","We couldn’t load jobs")}</h2>
                 <p>{localized(locale,"Esto no significa que no haya empleos. Comprueba tu conexión y vuelve a intentarlo.","This doesn’t mean there are no jobs. Check your connection and try again.")}</p>
-                <button type="button" className="button button-primary" onClick={()=>refresh()}>{localized(locale,"Reintentar búsqueda","Retry search")}</button>
+                <button type="button" className="button button-primary" onClick={()=>window.location.reload()}>{localized(locale,"Reintentar búsqueda","Retry search")}</button>
               </div>
             ) : (
               <m.div
@@ -1752,7 +1792,7 @@ function JobsView({
               <m.b variants={passIconMotion}>×</m.b>
               <m.span variants={actionLabelMotion}>
                 {t.jobs.pass}
-                <small>←</small>
+                <small>X</small>
               </m.span>
             </m.button>
             <m.button
@@ -2149,7 +2189,8 @@ function Paywall({
         </div>
         <div className="plan-picker-main">
           <div className="plan-picker-body">
-            <h2 id="plan-picker-title">{localized(locale,"Elige cuántas candidaturas","Choose how many applications")}</h2>
+            {source === "free_limit" && <p className="overline">{localized(locale,"HAS USADO TUS 3 POSTULACIONES GRATIS","YOU'VE USED YOUR 3 FREE APPLICATIONS")}</p>}
+            <h2 id="plan-picker-title">{source === "free_limit" ? localized(locale,"Sigue postulándote: elige un plan","Keep applying: choose a plan") : localized(locale,"Elige cuántas candidaturas","Choose how many applications")}</h2>
             <div className="plan-picker-job">
               <strong>{job.title}</strong>
               <span>{[job.company,job.location].filter(Boolean).join(" · ")}</span>
