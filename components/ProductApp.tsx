@@ -2019,7 +2019,8 @@ function Paywall({
   const { region: priceRegion, ready: priceRegionReady } = usePriceRegionState();
   const regional = regionalPlans(priceRegion, es ? "es" : "en");
   // Region and currency go on every paywall event so local prices can be compared in GA.
-  const eventContext = useMemo(() => ({source,capability,paywall_layout:"job_context",price_region:priceRegion,currency:regional.currency}),[source,capability,priceRegion,regional.currency]);
+  // "price_currency", not "currency": GA reserves "currency" and won't register it as a dimension.
+  const eventContext = useMemo(() => ({source,capability,paywall_layout:"job_context",price_region:priceRegion,price_currency:regional.currency}),[source,capability,priceRegion,regional.currency]);
   const planPrice = (id: "starter" | "pro" | "sprint") => regional.byId[id].minor / 100;
 
   // Wait for the region so the first paywall event carries the right currency.
