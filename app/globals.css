@@ -12577,3 +12577,16 @@ h1 em:after {
   .deck-nav button span { display: none; }
   .deck-nav button { padding: 0 14px; font-size: 1rem; }
 }
+
+/* Onboarding · numbered résumé steps, bouncing upload arrow, unlocked briefcase on the final screen */
+.resume-steps{list-style:none;margin:18px 0 14px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.resume-steps li{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.92rem;line-height:1.2;color:#4f685a}
+.resume-steps span{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#ebf3e7;border:1px solid #d4e3d8;font-weight:800}
+.resume-steps li.current{color:#173b2e}
+.resume-steps li.current span{background:#245d42;border-color:#245d42;color:#fff}
+.resume-steps li.done span{background:#d4f378;border-color:#d4f378;color:#173b2e}
+.resume-drop:not(.selected) i{animation:resume-nudge 1.6s ease-in-out infinite}
+@keyframes resume-nudge{0%,100%{translate:0 0}50%{translate:0 -6px}}
+.welcome-briefcase{display:block;margin:40px auto 4px;width:min(190px,52vw)}
+@media(max-width:520px){.resume-steps{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.resume-drop i{animation:none!important}}

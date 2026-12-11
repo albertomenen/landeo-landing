@@ -88,34 +88,6 @@
 @media(prefers-reduced-motion:reduce){.shell *,.shell *::before{animation:none!important;transition:none!important}}
 
 
-/* Step 4 · first month roadmap */
-.roadmap ol{list-style:none;margin:14px 0 0;padding:0;position:relative;display:grid;gap:14px}
-.roadmap ol::before{content:"";position:absolute;left:23px;top:24px;bottom:24px;width:3px;border-radius:3px;background:var(--green);transform-origin:top;animation:grow 2.4s ease-out both}
-.roadmap li{position:relative;display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px 12px 0;opacity:0;animation:arrive .5s ease both;animation-delay:calc(var(--i) * .55s + .15s)}
-.roadmap li>span{flex:none;display:grid;place-items:center;width:48px;height:48px;margin-left:-1px;border-radius:50%;background:var(--lime);border:3px solid #f7faf4;font-size:1.35rem;position:relative;z-index:1;animation:bloom .5s ease both;animation-delay:calc(var(--i) * .55s + .25s)}
-.roadmap li strong{display:block;font-size:.82rem;text-transform:uppercase;letter-spacing:.06em;color:var(--green)}
-.roadmap li p{margin:2px 0 0;font-weight:650}
-.roadmap li:last-child{background:var(--soft);border-color:var(--green)}
-@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-
-/* Step 5 · briefcase whose padlock breaks open */
-.secret{display:grid;justify-items:center;gap:6px;text-align:center}
-.briefcase{width:min(230px,62vw);height:auto;overflow:visible;margin-top:56px}
-.shackle{transform-box:fill-box;transform-origin:20% 100%;animation:shackle 2.2s ease both}
-.lockBody{transform-box:fill-box;transform-origin:center;animation:lockFall 2.2s ease both}
-.caseLid{transform-box:fill-box;transform-origin:center bottom;animation:lid 2.2s ease both}
-.papers{opacity:0;transform-box:fill-box;transform-origin:center bottom;animation:papers 2.2s ease both}
-.sparks{opacity:0;animation:sparks 2.2s ease both}
-.secretText{opacity:0;animation:arrive .6s ease both;animation-delay:2s}
-.secretText h2{margin:6px 0 8px;font-size:clamp(1.3rem,4.5vw,1.7rem);font-weight:850;letter-spacing:-.02em;line-height:1.15}
-.secretText p{margin:0;color:var(--muted)}
-@keyframes shackle{0%,10%{transform:none}14%,22%,30%{transform:rotate(-4deg)}18%,26%{transform:rotate(4deg)}45%{transform:translateY(-12px) rotate(0)}70%,100%{transform:translate(18px,-22px) rotate(38deg);opacity:0}}
-@keyframes lockFall{0%,10%{transform:none}14%,22%,30%{transform:rotate(-4deg)}18%,26%{transform:rotate(4deg)}45%{transform:none;opacity:1}75%,100%{transform:translateY(60px) rotate(-25deg);opacity:0}}
-@keyframes lid{0%,55%{transform:none}75%,100%{transform:translateY(-10px)}}
-@keyframes papers{0%,55%{opacity:0;transform:translateY(40px)}60%{opacity:1}85%,100%{opacity:1;transform:translateY(-50px) rotate(var(--tilt,0deg))}}
-@keyframes sparks{0%,45%{opacity:0}55%{opacity:1}80%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.shackle,.lockBody,.sparks{opacity:0}.papers,.secretText,.roadmap li{opacity:1}}
-
 /* Step 7 · step-by-step résumé upload */
 .uploadFlow{display:grid;gap:14px}
 .uploadSteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}

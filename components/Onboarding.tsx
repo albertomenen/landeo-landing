@@ -12,6 +12,7 @@ import {
 import Link from "./SafeLink";
 import { Brand } from "./Brand";
 import { OnboardingIcon } from "./OnboardingIcon";
+import { FirstMonthRoadmap, UnlockedBriefcase } from "./OnboardingVisuals";
 import { completeWebOnboarding } from "../lib/landeo";
 import { CvUploadError, resumeFormat } from "../lib/cv-upload";
 import { createSupabaseBrowserClient, getResilientSession } from "../lib/supabase/client";
@@ -391,9 +392,9 @@ const copy = {
       "Es un objetivo exigente. Hará falta volumen, buen encaje y constancia.",
     promoPlaceholder: "Escribe tu código",
     promoHelp: "Lo verificaremos cuando actives Landeo Pro mediante Stripe.",
-    upload: "Seleccionar CV",
+    upload: "Pulsa aquí para elegir tu CV",
     replace: "Cambiar archivo",
-    resumeHelp: "PDF, DOC o DOCX · máximo 10 MB",
+    resumeHelp: "o arrástralo aquí · PDF, DOC o DOCX · máximo 10 MB",
     error:
       "No pudimos guardar tu perfil. Comprueba tu sesión e inténtalo otra vez.",
     language: "Cambiar idioma",
@@ -459,9 +460,9 @@ const copy = {
       "This is an ambitious target. It will take volume, strong fit and consistency.",
     promoPlaceholder: "Enter your code",
     promoHelp: "We’ll verify it when you activate Landeo Pro through Stripe.",
-    upload: "Select résumé",
+    upload: "Tap here to choose your résumé",
     replace: "Replace file",
-    resumeHelp: "PDF, DOC or DOCX · 10 MB maximum",
+    resumeHelp: "or drag it here · PDF, DOC or DOCX · 10 MB maximum",
     error: "We couldn’t save your profile. Check your session and try again.",
     language: "Change language",
     resultsVary:
@@ -918,6 +919,16 @@ export default function Onboarding() {
     const timer = window.setTimeout(() => nextRef.current(), 320);
     return () => window.clearTimeout(timer);
   }, [advanceRequest]);
+  const pickResume = (file: File | null) => {
+    if (file) {
+      try { resumeFormat(file, locale); }
+      catch (reason) { setResume(null); setError((reason as Error).message); return false; }
+    }
+    setError("");
+    setResume(file);
+    if(file)trackProductEvent("onboarding_resume_selected",{file_type:file.name.toLowerCase().split(".").pop()||"unknown"});
+    return true;
+  };
   const finish = async () => {
     if (!resume || finishing.current) return;
     finishing.current=true;
@@ -1401,24 +1412,23 @@ export default function Onboarding() {
   else if (step === "resume")
     body = question(
       "resume",
+      <>
+      <ol className="resume-steps">
+        <li className={resume ? "done" : "current"}><span>{resume ? "✓" : "1"}</span>{locale === "es" ? "Elige tu CV" : "Choose your résumé"}</li>
+        <li className={resume ? "current" : ""}><span>2</span>{locale === "es" ? "Pulsa «Continuar»" : "Tap “Continue”"}</li>
+        <li><span>3</span>{locale === "es" ? "Creamos tu perfil" : "We build your profile"}</li>
+      </ol>
       <m.div
         className={`resume-drop${resume ? " selected" : ""}`}
         animate={{ scale: resume ? [1, 0.985, 1] : 1 }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); pickResume(e.dataTransfer.files?.[0] ?? null); }}
       >
         <input
           ref={fileRef}
           type="file"
           accept=".pdf,.doc,.docx"
-          onChange={(e) => {
-            const file = e.target.files?.[0] ?? null;
-            if (file) {
-              try { resumeFormat(file, locale); }
-              catch (reason) { setResume(null); setError((reason as Error).message); e.target.value = ""; return; }
-            }
-            setError("");
-            setResume(file);
-            if(file)trackProductEvent("onboarding_resume_selected",{file_type:file.name.toLowerCase().split(".").pop()||"unknown"});
-          }}
+          onChange={(e) => { if (!pickResume(e.target.files?.[0] ?? null)) e.target.value = ""; }}
         />
         <m.button
           type="button"
@@ -1441,7 +1451,8 @@ export default function Onboarding() {
               : t.resumeHelp}
           </small>
         </m.button>
-      </m.div>,
+      </m.div>
+      </>,
     );
   else body = <Welcome locale={locale} />;
   const reportReady=reportDescription.trim().length>=10;
@@ -1639,7 +1650,7 @@ export default function Onboarding() {
                     disabled={!canContinue || saving}
                     onClick={next}
                   >
-                    {t.continue} →
+                    {step === "resume" && !resume ? (locale === "es" ? "Primero elige tu CV" : "Choose your résumé first") : `${t.continue} →`}
                   </m.button>}
                 </div>
               )}
@@ -2206,52 +2217,9 @@ function Potential({ locale, answers }: { locale: Locale; answers: Answers }) {
   );
 }
 function Welcome({ locale }: { locale: Locale }) {
-  const items =
-    locale === "es"
-      ? [
-          "Accede a puestos que no aparecen en muchos portales.",
-          "Automatiza la parte aburrida de buscar y enviar candidaturas.",
-          "Libera tu potencial y gana el dinero que mereces.",
-        ]
-      : [
-          "Access roles that don’t appear on the usual job boards.",
-          "Automate the boring parts of finding and submitting applications.",
-          "Unleash your potential and earn what you deserve.",
-        ];
   return (
     <div className="welcome-screen">
-      <m.div
-        className="welcome-animation"
-        aria-hidden="true"
-        initial={{ opacity: 0, scale: 0.45 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: "spring", stiffness: 190, damping: 14 }}
-      >
-        <m.span
-          initial={{ scale: 0, rotate: -35 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{
-            delay: 0.12,
-            type: "spring",
-            stiffness: 230,
-            damping: 14,
-          }}
-        >
-          ✓
-        </m.span>
-        <m.i
-          animate={{ rotate: 360 }}
-          transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-        />
-        <m.i
-          animate={{ y: [0, 8, 0] }}
-          transition={{ duration: 1.4, repeat: Infinity }}
-        />
-        <m.i
-          animate={{ y: [0, 8, 0] }}
-          transition={{ duration: 1.1, delay: 0.2, repeat: Infinity }}
-        />
-      </m.div>
+      <UnlockedBriefcase className="welcome-briefcase" />
       <p className="onboarding-eyebrow">
         {locale === "es"
           ? "PERFIL COMPLETADO · BIENVENIDO A LANDEO"
@@ -2262,24 +2230,7 @@ function Welcome({ locale }: { locale: Locale }) {
           ? "Tu búsqueda de empleo acaba de cambiar."
           : "Your job search just changed."}
       </h1>
-      <p className="onboarding-lead">
-        {locale === "es"
-          ? "Ya no tienes que seleccionar nada más. Tu perfil está listo para encontrar oportunidades."
-          : "There’s nothing else to select. Your profile is ready to find opportunities."}
-      </p>
-      <m.ul
-        className="welcome-benefits completion-list"
-        variants={choiceListMotion}
-        initial="hidden"
-        animate="show"
-      >
-        {items.map((item, i) => (
-          <m.li key={item} variants={choiceMotion} custom={i}>
-            <i>✓</i>
-            <strong>{item}</strong>
-          </m.li>
-        ))}
-      </m.ul>
+      <FirstMonthRoadmap locale={locale} />
     </div>
   );
 }
