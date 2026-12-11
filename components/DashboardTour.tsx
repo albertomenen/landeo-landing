@@ -53,7 +53,8 @@ function checkoutSteps(locale: DashboardLocale): TourStep[] {
   }))];
 }
 
-const TOUR_VERSION = "landeo-dashboard-tour-v1";
+// v2 (Dec 2026): 5 plain-language steps; shown once to everyone, including v1 viewers.
+const TOUR_VERSION = "landeo-dashboard-tour-v2";
 const subscribeToClient = () => () => undefined;
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
@@ -72,58 +73,37 @@ const tourCopy = {
     steps: [
       {
         icon: "✦",
-        eyebrow: "TU PRIMERA BÚSQUEDA",
-        title: "Encuentra y solicita empleos en segundos",
-        body: "Te enseñamos cómo decidir, guardar y postularte. Solo tardarás un minuto.",
-      },
-      {
-        selector: '[data-tour="filters"]',
-        icon: "⌕",
-        eyebrow: "AFINA LOS RESULTADOS",
-        title: "Empieza por tus preferencias",
-        body: "Busca un cargo o empresa y filtra por país, modalidad y tipo de candidatura. En móvil puedes deslizar esta barra lateralmente.",
+        eyebrow: "ASÍ FUNCIONA LANDEO",
+        title: "Tú eliges las ofertas. Landeo se postula por ti.",
+        body: "Te lo enseñamos en 30 segundos.",
       },
       {
         selector: '[data-tour="job-card"]',
         icon: "↔",
-        eyebrow: "REVISA LA OFERTA",
-        title: "Todo lo importante, en una tarjeta",
-        body: "Comprueba puesto, ubicación, salario y afinidad. Desliza a la izquierda para pasar o a la derecha para postularte.",
+        eyebrow: "1 · ELIGE",
+        title: "Una oferta cada vez",
+        body: "Mira puesto, salario y encaje. ¿No te convence? Pulsa Pasar y verás la siguiente. Con los filtros de la izquierda eliges país, modalidad y tipo de envío.",
       },
       {
         selector: '[data-tour="application-channel"]',
         icon: "✓",
-        eyebrow: "CANAL TRANSPARENTE",
-        title: "Mira cómo se completará",
-        body: "Automática significa que Landeo puede enviarla por un canal autorizado; asistida puede pedirte un dato; externa termina en la web oficial.",
-      },
-      {
-        selector: '[data-tour="pass-action"]',
-        icon: "×",
-        eyebrow: "NO ME INTERESA",
-        title: "Pasa sin perder tiempo",
-        body: "Descarta la oferta y Landeo mostrará inmediatamente la siguiente. También puedes deslizar hacia la izquierda.",
-      },
-      {
-        selector: '[data-tour="save-action"]',
-        icon: "♡",
-        eyebrow: "PARA MÁS TARDE",
-        title: "Guarda las que quieras revisar",
-        body: "Las ofertas guardadas quedan reunidas en tu sección Guardados para volver a ellas cuando quieras.",
+        eyebrow: "2 · QUIÉN LA ENVÍA",
+        title: "Aquí ves qué hará Landeo",
+        body: "Envío directo y Auto Apply: Landeo envía la candidatura por ti y te avisa. Último clic tuyo: te preparamos la carta y tú pulsas enviar en la web de la empresa.",
       },
       {
         selector: '[data-tour="apply-action"]',
         icon: "→",
-        eyebrow: "LISTO PARA AVANZAR",
-        title: "Postúlate con un toque",
-        body: "Landeo registra tu intención, muestra confeti y carga la siguiente oferta. El estado solo será “Enviada” cuando el canal confirme la entrega.",
+        eyebrow: "3 · POSTÚLATE",
+        title: "Un toque y listo",
+        body: "Pulsa Postularme (o Enter). Landeo adapta tu carta a la oferta, envía la candidatura y te enseña la siguiente.",
       },
       {
         selector: '[data-tour="applications-nav"]',
         icon: "↗",
-        eyebrow: "SIGUE EL PROGRESO",
-        title: "Consulta cada candidatura",
-        body: "En Candidaturas verás cuáles están en cola, enviadas, requieren una acción o han avanzado a entrevista.",
+        eyebrow: "4 · SIGUE TUS CANDIDATURAS",
+        title: "Todo en un sitio",
+        body: "En Candidaturas ves cuáles se han enviado, cuáles esperan tu último clic y cuándo te responde una empresa.",
       },
     ] satisfies TourStep[],
   },
@@ -140,58 +120,37 @@ const tourCopy = {
     steps: [
       {
         icon: "✦",
-        eyebrow: "YOUR FIRST SEARCH",
-        title: "Find and apply to jobs in seconds",
-        body: "Here’s how to decide, save and apply. It only takes a minute.",
-      },
-      {
-        selector: '[data-tour="filters"]',
-        icon: "⌕",
-        eyebrow: "REFINE YOUR RESULTS",
-        title: "Start with your preferences",
-        body: "Search by role or company, then filter by market, work setup and application type. On mobile, swipe this bar sideways.",
+        eyebrow: "HOW LANDEO WORKS",
+        title: "You pick the jobs. Landeo applies for you.",
+        body: "Here's how, in 30 seconds.",
       },
       {
         selector: '[data-tour="job-card"]',
         icon: "↔",
-        eyebrow: "REVIEW THE ROLE",
-        title: "Everything important, in one card",
-        body: "Check the role, location, salary and match. Swipe left to pass or right to apply.",
+        eyebrow: "1 · PICK",
+        title: "One job at a time",
+        body: "Check the role, salary and match. Not for you? Tap Pass to see the next one. Use the filters on the left for country, work setup and how it's sent.",
       },
       {
         selector: '[data-tour="application-channel"]',
         icon: "✓",
-        eyebrow: "A CLEAR CHANNEL",
-        title: "See how it will be completed",
-        body: "Automatic means Landeo can submit through an authorized channel; assisted may need one detail from you; external finishes on the official site.",
-      },
-      {
-        selector: '[data-tour="pass-action"]',
-        icon: "×",
-        eyebrow: "NOT FOR ME",
-        title: "Pass without wasting time",
-        body: "Dismiss the role and Landeo immediately shows the next one. You can also swipe left.",
-      },
-      {
-        selector: '[data-tour="save-action"]',
-        icon: "♡",
-        eyebrow: "KEEP IT FOR LATER",
-        title: "Save roles you want to revisit",
-        body: "Saved roles stay together in your Saved section, ready whenever you want to return.",
+        eyebrow: "2 · WHO SENDS IT",
+        title: "This tells you what Landeo will do",
+        body: "Direct send and Auto Apply: Landeo submits it for you and lets you know. Your final click: we prepare your letter and you hit submit on the company's site.",
       },
       {
         selector: '[data-tour="apply-action"]',
         icon: "→",
-        eyebrow: "READY TO MOVE",
-        title: "Apply with one tap",
-        body: "Landeo records your intent, celebrates it and loads the next role. A status only becomes “Sent” after the channel confirms delivery.",
+        eyebrow: "3 · APPLY",
+        title: "One tap and done",
+        body: "Tap Apply (or press Enter). Landeo tailors your letter to the job, sends the application and shows you the next one.",
       },
       {
         selector: '[data-tour="applications-nav"]',
         icon: "↗",
-        eyebrow: "TRACK YOUR PROGRESS",
-        title: "Follow every application",
-        body: "Applications shows what is queued, sent, waiting for your action or moving forward to an interview.",
+        eyebrow: "4 · TRACK IT",
+        title: "Everything in one place",
+        body: "Applications shows what's been sent, what's waiting for your final click and when a company replies.",
       },
     ] satisfies TourStep[],
   },
@@ -231,7 +190,7 @@ export function DashboardTour({
 }) {
   const copy = tourCopy[locale];
   const steps = checkout ? checkoutSteps(locale) : copy.steps;
-  const storageKey = `landeo-dashboard-tour-seen:${identityKey}`;
+  const storageKey = `${TOUR_VERSION}-seen:${identityKey}`;
   const mounted = useSyncExternalStore(
     subscribeToClient,
     getClientSnapshot,
@@ -257,7 +216,7 @@ export function DashboardTour({
       if (identityKey !== "guest") {
         const { data, error } = await createSupabaseBrowserClient().auth.getUser();
         if (error || !data.user || data.user.id !== identityKey) return;
-        if (data.user.user_metadata?.dashboard_tour_seen_at || data.user.user_metadata?.dashboard_tour_version) {
+        if (data.user.user_metadata?.dashboard_tour_version === TOUR_VERSION) {
           try { window.localStorage.setItem(storageKey, "complete"); } catch { /* Optional cache. */ }
           return;
         }
@@ -267,7 +226,7 @@ export function DashboardTour({
         setOpen(true);
         try { window.localStorage.setItem(storageKey, "complete"); } catch { /* Optional cache. */ }
         if (identityKey !== "guest") void createSupabaseBrowserClient().auth.updateUser({
-          data: { dashboard_tour_seen_at: new Date().toISOString() },
+          data: { dashboard_tour_version: TOUR_VERSION, dashboard_tour_seen_at: new Date().toISOString() },
         }).catch(() => { /* Retry persistence when the guide is closed. */ });
       }, 550);
     }

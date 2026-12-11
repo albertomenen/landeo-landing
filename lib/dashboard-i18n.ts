@@ -48,13 +48,13 @@ export const dashboardCopy = {
       language: "Idioma del puesto",
       languageEs: "Español",
       languageEn: "Inglés",
-      applicationType: "Tipo de candidatura",
-      automatic: "Automática",
-      assisted: "Asistida",
-      external: "Externa",
+      applicationType: "Cómo se envía",
+      automatic: "Envío directo",
+      assisted: "Auto Apply",
+      external: "Último clic tuyo",
       responsible: "Envío responsable",
       responsibleDetail:
-        "Un swipe derecho registra intención. “Enviada” solo aparece tras confirmación del canal.",
+        "Solo marcamos una candidatura como “Enviada” cuando la empresa la ha recibido.",
       loading: "Cargando…",
       offers: "ofertas",
       loadingTitle: "Cargando empleos reales",
@@ -88,16 +88,16 @@ export const dashboardCopy = {
     },
     capability: {
       automatic: {
-        label: "Automática verificada",
-        detail: "Landeo puede preparar y enviar por un canal autorizado.",
+        label: "Envío directo",
+        detail: "Landeo envía tu candidatura a la empresa y te avisa. No tienes que hacer nada más.",
       },
       assisted: {
-        label: "Candidatura asistida",
-        detail: "Preparamos los campos y te avisamos si falta algo.",
+        label: "Auto Apply",
+        detail: "Nuestro agente rellena el formulario de la empresa y lo envía por ti.",
       },
       external: {
-        label: "Finalización externa",
-        detail: "Terminarás la candidatura en la web oficial.",
+        label: "Último clic tuyo",
+        detail: "Te preparamos la carta adaptada; tú la envías en la web de la empresa.",
       },
     },
     notices: {
@@ -186,13 +186,13 @@ export const dashboardCopy = {
       language: "Job language",
       languageEs: "Spanish",
       languageEn: "English",
-      applicationType: "Application type",
-      automatic: "Automatic",
-      assisted: "Assisted",
-      external: "External",
+      applicationType: "How it's sent",
+      automatic: "Direct send",
+      assisted: "Auto Apply",
+      external: "Your final click",
       responsible: "Responsible applications",
       responsibleDetail:
-        "A right swipe records your intent. “Sent” only appears after the channel confirms delivery.",
+        "We only mark an application “Sent” once the company has received it.",
       loading: "Loading…",
       offers: "jobs",
       loadingTitle: "Loading live jobs",
@@ -226,17 +226,16 @@ export const dashboardCopy = {
     },
     capability: {
       automatic: {
-        label: "Verified automatic",
-        detail: "Landeo can prepare and submit through an authorized channel.",
+        label: "Direct send",
+        detail: "Landeo sends your application to the company and lets you know. Nothing else to do.",
       },
       assisted: {
-        label: "Assisted application",
-        detail:
-          "We prepare the fields and let you know if anything is missing.",
+        label: "Auto Apply",
+        detail: "Our agent fills in the company's form and submits it for you.",
       },
       external: {
-        label: "External completion",
-        detail: "You’ll finish the application on the official website.",
+        label: "Your final click",
+        detail: "We prepare your tailored letter; you submit it on the company's site.",
       },
     },
     notices: {

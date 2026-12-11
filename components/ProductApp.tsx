@@ -1965,7 +1965,7 @@ function ApplicationFlowModal({
         {flow.phase === "result" && flow.outcome && <div className="application-flow-result">
           <span className={`application-flow-symbol ${flow.outcome.status}`}>{flow.outcome.status === "sent" ? "✓" : "↗"}</span>
           <p className="overline">{localized(locale, "RESULTADO VERIFICADO", "VERIFIED RESULT")}</p>
-          <h2 id="application-flow-title">{flow.outcome.status === "sent" ? localized(locale, "Candidatura enviada.", "Application submitted.") : flow.outcome.status === "queued" ? localized(locale, "Candidatura en proceso.", "Application in progress.") : localized(locale, "Falta un último paso.", "One final step is required.")}</h2>
+          <h2 id="application-flow-title">{flow.outcome.status === "sent" ? localized(locale, "Candidatura enviada.", "Application submitted.") : flow.outcome.status === "queued" ? localized(locale, "Candidatura en proceso.", "Application in progress.") : localized(locale, "Tu candidatura está lista: solo falta tu clic.", "Your application is ready: it just needs your click.")}</h2>
           <p>{flow.outcome.message}</p>
           <div className="application-flow-statuses">
             <span className={flow.letter ? "done" : "muted"}><b>{flow.letter ? "✓" : "—"}</b><small>{localized(locale, "Carta", "Letter")}</small><strong>{flow.letter ? localized(locale, "Generada", "Generated") : localized(locale, "No utilizada", "Not used")}</strong></span>
@@ -2069,10 +2069,10 @@ function Paywall({
   ];
   const chosen = plans.find(plan => plan.id === selectedPlan) ?? plans[0];
   const nextStep = capability === "automatic"
-    ? localized(locale, "Puedes enviar tu candidatura desde Landeo y seguir su estado.", "Apply from Landeo and track its status.")
+    ? localized(locale, "Landeo envía esta candidatura directamente a la empresa y te avisa cuando llegue.", "Landeo sends this application straight to the company and tells you when it arrives.")
     : capability === "assisted"
-      ? localized(locale, "Landeo te ayuda a preparar la candidatura. Si falta algún dato, te avisaremos.", "Landeo helps prepare your application and lets you know if any details are missing.")
-      : localized(locale, "Esta empresa recibe candidaturas en su web. El plan incluye herramientas para preparar la tuya.", "This employer takes applications on its website. Your plan includes tools to prepare yours.");
+      ? localized(locale, "Nuestro agente rellena el formulario de esta empresa y lo envía por ti.", "Our agent fills in this company's form and submits it for you.")
+      : localized(locale, "Te preparamos la carta adaptada a esta oferta; tú solo pulsas enviar en la web de la empresa.", "We prepare a letter tailored to this job; you just hit submit on the company's site.");
 
   async function checkout() {
     if(preview){
