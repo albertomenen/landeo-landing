@@ -1,6 +1,10 @@
 // Remote jobs from verified employers, in three tiers:
 //   famous — well-known AI labs and tech companies, read from their own ATS board
 //   yc     — Y Combinator companies that are hiring (YC directory + Work at a Startup)
+//   more   — Get on Board, Working Nomads, Landing.jobs, Hacker News "Who is hiring?",
+//            Workable job search (run with --tiers=more)
+//   discover — employers already in the database (from Adzuna or job boards):
+//            find their own ATS board and read their remote openings (--discover=N)
 //   other  — every ATS board already in the database, plus employers seen on
 //            remote job boards (Remotive, Jobicy, We Work Remotely, Remote OK,
 //            Himalayas, Arbeitnow) whose own ATS board can be found and verified.
@@ -35,7 +39,7 @@ const db = createClient(url, key, { auth: { persistSession: false, autoRefreshTo
 const report = {
   batch, mode: write ? "write" : "dry-run", tiers: [...tiers],
   boards: { checked: 0, withJobs: 0, discovered: [], failed: [] },
-  sources: {}, candidates: 0, existing: 0, duplicates: 0, capped: 0, selected: 0,
+  sources: {}, candidates: 0, unqualified: 0, existing: 0, duplicates: 0, capped: 0, selected: 0,
   added: 0, targets: 0, active: 0,
   byTier: {}, bySource: {}, byCompany: {}, byMarket: {}, bySector: {}, withAddress: 0, withCompanyHq: 0,
   examples: [],
@@ -82,7 +86,8 @@ async function pool(items, size, worker) {
 
 const decode = (value) => String(value || "")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;|&#x27;/g, "'")
-  .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&amp;/g, "&");
+  .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16))).replace(/&amp;/g, "&");
 const clean = (value) => decode(decode(value)).replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
 const norm = (value) => String(value || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
   .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
@@ -99,6 +104,11 @@ const toIso = (date) => {
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
 };
 const domainOf = (value) => { try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return null; } };
+// Low-skill or gig work that is not a qualified job: annotation/AI-training tasks,
+// surveys, data entry, call centres, delivery and similar.
+const UNQUALIFIED = /data annotat|annotator|\blabell?er\b|ai (trainer|training|tutor)|\b(response|search|ads|search quality) (evaluator|rater)\b|\brater\b|internet assessor|search engine evaluator|(ads|search|map) quality (rater|analyst|evaluator)|\btranscri(ber|ption)\b|record (first-person |everyday |)?videos?|first-person videos|micro-?tasks?|paid (surveys?|studies)|focus group|mystery shop|user testing participant|content moderat|chat (moderator|operator|support agent)|virtual assistant|data entry|call cent(er|re)|telemarket|appointment setter|cold call|commission[- ]only|\bdriver\b|delivery (rider|associate)|warehouse|cashier|retail associate|\bbabysit|nanny|caregiver|cleaner|freelance writers? wanted|onlyfans|chatter\b/i;
+const isQualified = (title, description = "") => !UNQUALIFIED.test(title) && !/\b(no experience (needed|required)|earn \$?\d+ (per|an) hour from home|work from your phone)\b/i.test(String(description).slice(0, 3000));
+
 const JUNK_TITLE = /talent (community|pool|network)|future opportunit|general application|expression of interest|register.*interest|open application|spontaneous application|don.t see (a|the) (role|job)|join our (talent|community)/i;
 const REMOTE_TEXT = /\b(remote|worldwide|anywhere|home[ -]?based|work from home|distributed|remoto|teletrabajo)\b/i;
 const HYBRID_TEXT = /\bhybrid\b|h[ií]brido|on-?site|in-?office/i;
@@ -214,9 +224,9 @@ function makeRow(job) {
     verified_source: job.verifiedSource,
     verification_level: job.verification,
     company_tier: job.tier,
-    official_company_board: job.verification === "official_ats" || job.verification === "yc_directory",
+    official_company_board: ["official_ats", "yc_directory", "employer_posted"].includes(job.verification),
     top_company: job.tier === "famous" || job.tier === "yc" ? true : undefined,
-    feed_priority: job.tier === "famous" ? 95 : job.tier === "yc" ? 92 : job.verification === "official_ats" ? 85 : 60,
+    feed_priority: job.tier === "famous" ? 95 : job.tier === "yc" ? 92 : job.verification === "official_ats" ? 85 : job.verification === "employer_posted" ? 75 : 60,
     job_board: job.board || null,
     company_domain: job.companyDomain || null,
     company_website: job.companyWebsite || null,
@@ -615,6 +625,133 @@ async function weWorkRemotelyJobs() {
   });
 }
 
+// ----------------------------------------------- more qualified sources
+
+// Get on Board: tech jobs in Latin America and Spain, posted by the employers.
+async function getOnBoardJobs() {
+  const jobs = [];
+  for (let page = 1; page <= 10; page++) {
+    const result = await get(`https://www.getonbrd.com/api/v0/search/jobs?query=&remote=true&per_page=100&page=${page}&expand=%5B%22company%22%5D`).catch(() => null);
+    jobs.push(...(result?.data || []));
+    if (!result?.meta || page >= result.meta.total_pages) break;
+    await sleep(500);
+  }
+  return jobs.flatMap(({ id, attributes: job }) => {
+    if (!job || job.remote !== true || job.remote_modality === "hybrid" || !ageOk(job.published_at, 45)) return [];
+    const company = job.company?.data?.attributes || {};
+    const zone = (job.countries || []).filter((country) => !/^remote$/i.test(country)).join(", ") || "Anywhere";
+    const link = `https://www.getonbrd.com/jobs/${id}`;
+    return [{
+      source: "Empresa", externalId: `getonboard:${id}`, verifiedSource: "getonboard_public_api",
+      company: company.name, title: job.title, location: `Remote · ${zone}`,
+      description: [job.description, job.functions, job.desirable, job.benefits].filter(Boolean).join(" "),
+      publishedAt: job.published_at, sourceUrl: link, applyUrl: link, department: job.category_name,
+      salaryMin: job.min_salary, salaryMax: job.max_salary, salaryCurrency: job.min_salary ? "USD" : null,
+      companyWebsite: company.web || null, companyDomain: domainOf(company.web), companyLogo: company.logo || null,
+      companyHq: [company.city, company.country].filter(Boolean).join(", ") || null, companyHqCountry: company.country || null,
+    }];
+  });
+}
+
+// Working Nomads: curated remote jobs.
+async function workingNomadsJobs() {
+  const payload = await get("https://www.workingnomads.com/api/exposed_jobs/");
+  return (payload || []).filter((job) => job.title && job.company_name && ageOk(job.pub_date, AGGREGATOR_MAX_AGE_DAYS)).map((job) => ({
+    source: "WorkingNomads", externalId: `workingnomads:${job.url.match(/\/(\d+)\/?$/)?.[1] || job.url}`, verifiedSource: "workingnomads_public_api",
+    company: job.company_name, title: job.title, location: `Remote · ${job.location || "Anywhere"}`,
+    description: job.description, publishedAt: job.pub_date, sourceUrl: job.url, applyUrl: job.url,
+    department: `${job.category_name || ""} ${job.tags || ""}`,
+  }));
+}
+
+// Landing.jobs: tech jobs in Europe, mostly Portugal and Spain.
+async function landingJobs() {
+  const jobs = [];
+  for (let offset = 0; offset < 2000; offset += 50) {
+    const page = await get(`https://landing.jobs/api/v1/jobs?limit=50&offset=${offset}`).catch(() => null);
+    if (!Array.isArray(page) || !page.length) break;
+    jobs.push(...page);
+    await sleep(300);
+  }
+  return jobs.filter((job) => job.remote === true && job.url && (!job.expires_at || Date.parse(job.expires_at) > Date.now()) && ageOk(job.published_at, 60)).map((job) => {
+    const slug = job.url.match(/\/at\/([^/]+)\//)?.[1] || "";
+    return {
+      source: "LandingJobs", externalId: `landingjobs:${job.id}`, verifiedSource: "landingjobs_public_api",
+      company: slug.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" "),
+      title: job.title, location: "Remote · Europe",
+      description: [job.role_description, job.main_requirements, job.nice_to_have, job.perks].filter(Boolean).join(" "),
+      publishedAt: job.published_at, sourceUrl: job.url, applyUrl: job.url, department: (job.tags || []).join(" "),
+      contractType: job.type, salaryMin: job.gross_salary_low, salaryMax: job.gross_salary_high, salaryCurrency: job.currency_code,
+    };
+  });
+}
+
+// Hacker News "Who is hiring?": companies post their own openings each month.
+const HN_ROLE = /engineer|developer|\bdev\b|\bswe\b|programmer|architect|devops|\bsre\b|data (?:scientist|analyst|engineer)|machine learning|\bml\b|researcher|scientist|designer|product manager|\bpm\b|manager|\blead\b|\bhead of\b|\bcto\b|analyst|security|\bqa\b|writer|marketing|sales|growth|recruiter|founding/i;
+async function hackerNewsJobs() {
+  const threads = await get("https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=who%20is%20hiring&hitsPerPage=6");
+  const recent = (threads?.hits || []).filter((hit) => /who is hiring/i.test(hit.title)).slice(0, 2);
+  const jobs = [];
+  for (const thread of recent) {
+    const item = await get(`https://hn.algolia.com/api/v1/items/${thread.objectID}`);
+    for (const comment of item?.children || []) {
+      const html = comment.text || "";
+      if (!html || /\[dead\]|\[flagged\]/i.test(html) || !ageOk(comment.created_at, 45)) continue;
+      const header = clean(html.split(/<p>/i)[0]).split("|").map((part) => part.trim()).filter(Boolean);
+      if (header.length < 3) continue;
+      const headerText = header.join(" | ");
+      if (!/\bremote\b/i.test(headerText) || /\bhybrid\b|\bonsite only\b|\bno remote\b/i.test(headerText)) continue;
+      const company = header[0].replace(/\s*\(.*?\)\s*$/, "").slice(0, 80);
+      const title = header.slice(1).find((part) => HN_ROLE.test(part) && part.length <= 120 && !/^https?:/i.test(part) && !/multiple|various|several|many roles/i.test(part));
+      if (!company || !title) continue;
+      const location = header.slice(1).filter((part) => /remote|onsite|[A-Z][a-z]+,|\b(US|USA|UK|EU|Europe|Canada|worldwide)\b/.test(part) && part !== title && part.length <= 90).join(" · ") || "Remote";
+      const link = decode(html.match(/href="(https:\/\/[^"]+)"/)?.[1] || "");
+      const hnUrl = `https://news.ycombinator.com/item?id=${comment.id}`;
+      jobs.push({
+        source: "HackerNews", externalId: `hackernews:${comment.id}`, verifiedSource: "hackernews_who_is_hiring",
+        company, title, location, description: html, publishedAt: comment.created_at,
+        sourceUrl: hnUrl, applyUrl: link && !/news\.ycombinator\.com/.test(link) ? link : hnUrl,
+        contractType: /intern/i.test(headerText) ? "Internship" : /contract/i.test(headerText) ? "Contract" : /part[- ]?time/i.test(headerText) ? "Part-time" : "Full-time",
+        companyWebsite: link ? `https://${domainOf(link)}` : null, companyDomain: domainOf(link),
+      });
+    }
+  }
+  return jobs;
+}
+
+// Workable's job search across every employer on Workable. It throttles hard,
+// so pages are read slowly and the reader stops at the first refusal.
+async function workableSearchJobs() {
+  const jobs = [];
+  let token = "";
+  for (let page = 0; page < Number(args.get("workable-pages") || 40); page++) {
+    let result;
+    try {
+      const response = await fetch(`https://jobs.workable.com/api/v1/jobs?query=&workplace=remote${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(25000) });
+      if (!response.ok) { report.sources.workable_stopped = `HTTP ${response.status} at page ${page}`; break; }
+      result = await response.json();
+    } catch (error) { report.sources.workable_stopped = error.message; break; }
+    jobs.push(...(result.jobs || []));
+    token = result.nextPageToken;
+    if (!token) break;
+    await sleep(8000);
+  }
+  return jobs.filter((job) => job.state === "published" && ageOk(job.created || job.updated, 45)).flatMap((job) => {
+    const loc = job.location || {};
+    const location = [loc.city, loc.subregion || loc.region, loc.countryName].filter(Boolean).join(", ");
+    if (job.workplace && !/remote/i.test(job.workplace)) return [];
+    const link = job.url || `https://jobs.workable.com/view/${job.id}`;
+    return [{
+      source: "Empresa", externalId: `workable-search:${job.id}`, verifiedSource: "workable_job_search",
+      company: job.company?.title, title: job.title, location: `Remote · ${location || "Anywhere"}`,
+      description: [job.description, job.requirementsSection, job.benefitsSection].filter(Boolean).join(" "),
+      publishedAt: job.created, sourceUrl: link, applyUrl: link, department: job.department, contractType: job.employmentType,
+      companyWebsite: job.company?.website || null, companyDomain: domainOf(job.company?.website), companyLogo: job.company?.image || null,
+      address: location ? { city: loc.city || null, region: loc.subregion || loc.region || null, country: loc.countryName || null, source: "workable" } : undefined,
+    }];
+  });
+}
+
 // -------------------------------------------------------------- collect
 
 const collected = [];
@@ -675,6 +812,55 @@ if (tiers.has("yc")) {
   });
   report.sources.yc_work_at_a_startup = ycJobs;
   report.sources.yc_ats_boards_found = ycBoards;
+}
+
+if (tiers.has("discover")) {
+  // Employers already in the database whose jobs came through job boards or
+  // Adzuna: find their own ATS board and read their remote openings there.
+  const counts = new Map(), linked = new Set();
+  for (let start = 0; ; start += 1000) {
+    const { data, error } = await db.from("jobs").select("source,company,website:metadata->>company_website,domain:metadata->>company_domain").order("id").range(start, start + 999);
+    if (error) throw new Error(`Cannot load companies: ${error.message}`);
+    for (const row of data) {
+      const name = clean(row.company);
+      const keyName = companyKey(name);
+      if (!keyName || keyName.length < 3) continue;
+      if (["Greenhouse", "Lever", "Ashby", "Empresa", "Y Combinator"].includes(row.source)) { linked.add(keyName); continue; }
+      const entry = counts.get(keyName) || { name, count: 0, website: null };
+      entry.count++;
+      entry.website ||= row.website || (row.domain ? `https://${row.domain}` : null);
+      counts.set(keyName, entry);
+    }
+    if (data.length < 1000) break;
+  }
+  const limit = Number(args.get("discover") || 1500);
+  const candidates = [...counts.entries()].filter(([keyName]) => !linked.has(keyName))
+    .map(([, entry]) => entry).filter((entry) => !/recruit|staffing|talent|jobs|hiring|personal|empleo|confidential|confidencial|anonymous|an[oó]nim/i.test(entry.name))
+    .sort((a, b) => b.count - a.count).slice(0, limit);
+  log(`discover: probing ${candidates.length} employers already in the database`);
+  let probed = 0;
+  await pool(candidates, 6, async (candidate) => {
+    if (++probed % 250 === 0) log(`discover: ${probed}/${candidates.length}`);
+    const board = await discoverBoard(candidate).catch(() => null);
+    if (!board) return;
+    report.boards.discovered.push(`${board.provider}:${board.token} (${candidate.name})`);
+    await readBoard({ ...board, company: candidate.name, tier: "other" }, { companyWebsite: candidate.website, companyDomain: domainOf(candidate.website) });
+  });
+}
+
+if (tiers.has("more")) {
+  for (const [name, reader] of [["GetOnBoard", getOnBoardJobs], ["WorkingNomads", workingNomadsJobs], ["LandingJobs", landingJobs], ["HackerNews", hackerNewsJobs], ["Workable", workableSearchJobs]]) {
+    try {
+      const jobs = await reader();
+      report.sources[name] = jobs.length;
+      log(`more: ${name} ${jobs.length}`);
+      // Employer-posted sources count as official; Working Nomads is a curated aggregator.
+      const verification = name === "WorkingNomads" ? "aggregator" : "employer_posted";
+      for (const job of jobs) collected.push({ verification, tier: "other", applyProvider: "external", ...job });
+    } catch (error) {
+      report.sources[name] = `error: ${error.message}`;
+    }
+  }
 }
 
 if (tiers.has("other")) {
@@ -770,13 +956,14 @@ for (let start = 0; ; start += 1000) {
 log(`existing: ${existingIds.size} jobs`);
 
 // Official boards win over YC pages, which win over aggregators.
-const rank = { official_ats: 0, yc_directory: 1, aggregator: 2 };
+const rank = { official_ats: 0, yc_directory: 1, employer_posted: 2, aggregator: 3 };
 const tierRank = { famous: 0, yc: 1, other: 2 };
 collected.sort((a, b) => tierRank[a.tier] - tierRank[b.tier] || rank[a.verification] - rank[b.verification]);
 
 const selected = [], seen = new Set(), perCompany = new Map();
 for (const job of collected) {
   if (!job.company || !job.title || !job.externalId || !job.sourceUrl || JUNK_TITLE.test(job.title)) continue;
+  if (!isQualified(job.title, job.description)) { report.unqualified++; continue; }
   if (!/^https:\/\//.test(job.applyUrl || job.sourceUrl)) continue;
   const posting = postingIdentity(job.applyUrl) || postingIdentity(job.sourceUrl);
   const fp = fingerprint(job.company, job.title);
