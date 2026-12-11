@@ -50,10 +50,10 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
   const t=(es:string,en:string)=>locale==="es"?es:en;
   const question=questions[step];
   const heading=question?.title[locale==="es"?0:1] ?? ({
-    4:t("Un primer mes con dirección","Give your first month a clear direction"),
+    4:t("Tu primer mes con Landeo","Your first month with Landeo"),
     5:t("Lo que cambia una búsqueda","What changes a job search"),
-    7:t("Sube tu CV para ver mejores coincidencias","Upload your résumé to find better matches"),
-    8:t("Estamos leyendo tu CV","Reading your résumé"),
+    7:t("Sube tu CV","Upload your résumé"),
+    8:phase===2?t("¡Listo! Ya hemos leído tu CV","Done! We’ve read your résumé"):t("Estamos leyendo tu CV","Reading your résumé"),
     10:t("Esta es la historia que cuenta tu CV","Here’s the story your résumé tells"),
     11:t("¿Qué títulos de empleo te interesan?","Which job titles interest you?"),
     13:t("Tu mapa de objetivos está listo","Your career goals at a glance"),
@@ -86,7 +86,7 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
       setDraft({...blankDraft,...value.draft});
       if(experiment)setFile(value.resume??null);
       // A running résumé analysis returns to the file selection step.
-      setStep(value.step===8?7:Math.min(29,Math.max(1,value.step)));
+      setStep(value.step===8?7:value.step===18?19:Math.min(29,Math.max(1,value.step)));
     }).catch(()=>{if(alive)setStorageError(true)}).finally(()=>{if(alive)setReady(true)});
     return ()=>{alive=false};
   },[experiment]);
@@ -109,6 +109,12 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
     const timer=window.setTimeout(()=>setStep(27),window.matchMedia("(prefers-reduced-motion: reduce)").matches?250:850);
     return ()=>window.clearTimeout(timer);
   },[step]);
+  const [readingStage,setReadingStage]=useState(0);
+  useEffect(()=>{
+    if(!busy)return;
+    const timers=[1200,3200,7000].map((delay,index)=>window.setTimeout(()=>setReadingStage(index+1),delay));
+    return ()=>timers.forEach(timer=>window.clearTimeout(timer));
+  },[busy]);
   const ranked=rankedJobs(draft);
   const deck=ranked.slice(0,3);
   const jobIndex=Math.min(draft.jobIndex,Math.max(0,deck.length-1));
@@ -135,25 +141,33 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
   };
   const back=()=>{
     if(step===9&&noCv(draft))go(draft.answers[6]==="no"?6:7);
+    else if(step===9)go(7);
     else if(step===27)go(25);
     else if(step===28){patch({reviewedJobId:null,decision:null});go(27);}
-    else go(step-1);
+    else go(step===19?17:step-1);
   };
   function choose(value:string){
     if(step===19&&value==="other"){setAuthorizationOther(true);return;}
     const update={...draft.answers,[step]:value};
     patch({answers:update,...(step===6?{analysisSkipped:false}:{}),...(step===19?{authorizationDetail:""}:{})});
-    go(step===6&&value==="no"?9:step+1);
+    go(step===6&&value==="no"?9:step===17?19:step+1);
   }
   async function parse(){
     if (!file || busy) return;
-    setCvError("");setBusy(true);setPhase(0);go(8);
+    setCvError("");setReadingStage(0);setBusy(true);setPhase(0);go(8);
+    let limit:number|undefined;
     try {
-      const result=await readResume(file,locale);
+      // The limit also covers loading the PDF reader, so a stalled download can't leave the screen spinning forever.
+      const result=await Promise.race([readResume(file,locale),new Promise<never>((_,reject)=>{limit=window.setTimeout(()=>reject(new Error("timeout")),20_000)})]);
       setResume(result);setPhase(2);
+      // Show the success state briefly, then move on by itself so the screen never looks stuck.
+      window.setTimeout(()=>setStep(current=>current===8?9:current),1100);
     } catch(error) {
-      setCvError(error instanceof Error&&error.message.length<230?error.message:t("No pudimos leer el CV.","We couldn’t read the résumé."));
-    } finally {setBusy(false);}
+      const message=error instanceof Error?error.message:"";
+      setCvError(message==="timeout"||/timeout|worker/i.test(message)
+        ?t("Tu CV está tardando demasiado en leerse. Prueba otra vez, usa otro archivo o sigue sin CV: podrás añadirlo después.","Your résumé is taking too long to read. Try again, use another file or continue without it: you can add it later.")
+        :message&&message.length<230?message:t("No pudimos leer el CV.","We couldn’t read the résumé."));
+    } finally {window.clearTimeout(limit);setBusy(false);}
   }
   const skipCv=()=>{patch({analysisSkipped:true});setResume(emptyResume);go(9);};
   const add=(event:FormEvent,type:"titles"|"countries")=>{
@@ -220,36 +234,74 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
     </form>}
   </>;
   else switch (step) {
-    case 4: content=experiment?<div className={styles.stat}><span className={styles.spark} aria-hidden="true"/><p>{t("Define qué buscas para que las ofertas reflejen tus prioridades.","Define what you want so your job matches reflect your priorities.")}</p><div className={styles.statTrack} aria-hidden="true"><i/></div></div>:<div className={styles.stat}><span className={styles.spark} aria-hidden="true"/><strong>67 %</strong><p>{t("de nuestros usuarios encuentra empleo en el primer mes.","of our users find a job in their first month.")}</p><small>{t("Cifra propuesta para la prueba, pendiente de validación.","Proposed figure for the test, pending verification.")}</small><div className={styles.statTrack} aria-hidden="true"><i/></div></div>;break;
-    case 5: content=<div className={styles.panel}><h2>{t("Hemos descubierto el truco que los reclutadores no te cuentan","The job search insight recruiters rarely share")}</h2><p>{t("Comparamos lo que sabes hacer, lo que buscas y los requisitos de cada oferta para proponerte puestos relevantes.","We compare your skills, preferences, and role requirements to find opportunities relevant to you.")}</p></div>;break;
-    case 7: content=<div className={styles.panel}><label className={styles.upload}>{t("Seleccionar CV","Select résumé")}<input type="file" accept=".pdf,.doc,.docx" onChange={event=>{
-      const next=event.target.files?.[0]??null;setCvError("");setFile(null);
-      if(next)try{resumeFormat(next,locale);setFile(next)}catch(error){setCvError((error as Error).message)}
-    }}/></label><p>{file?.name||t("PDF, DOC o DOCX · hasta 10 MB","PDF, DOC or DOCX · up to 10 MB")}</p>
-    <label className={styles.check}><input type="checkbox" checked={draft.offerEmails} onChange={event=>patch({offerEmails:event.target.checked,offerDecisionAt:new Date().toISOString()})}/>{t("Quiero recibir ofertas de empleo por correo","I want to receive job offers by email")}</label>
-    {cvError&&<p role="alert" className={styles.error}>{cvError}</p>}
-    <button type="button" className={styles.textButton} onClick={skipCv}>{t("Continuar sin CV","Continue without a résumé")}</button></div>;break;
-    case 8: content=<div className={styles.panel}><div className={styles.scan} aria-hidden="true"><i/><i/><i/><b/></div>
-      <p role="status">{busy?t("Leyendo tu documento y buscando puestos y palabras clave…","Reading the document for role titles and keywords…"):phase===2?t("Resumen listo para revisar.","Your summary is ready to review."):""}</p>
+    case 4: content=<div className={styles.roadmap}>
+      <p className={styles.lead}>{t("Esto es lo que hace Landeo por ti, semana a semana.","Here’s what Landeo does for you, week by week.")}</p>
+      <ol>{[
+        ["🎯",t("Semana 1","Week 1"),t("Tu perfil queda listo y te enseñamos las ofertas que encajan contigo.","Your profile is ready and we show you the jobs that fit you.")],
+        ["🚀",t("Semana 2","Week 2"),t("Landeo se postula por ti cada día, sin formularios.","Landeo applies for you every day, no forms.")],
+        ["📬",t("Semana 3","Week 3"),t("Empiezan a llegar respuestas de las empresas.","Replies from companies start to arrive.")],
+        ["📅",t("Semana 4","Week 4"),t("Tus entrevistas, organizadas en tu calendario.","Your interviews, organised in your calendar.")],
+      ].map(([icon,week,text],index)=><li key={week} style={{"--i":index} as React.CSSProperties}><span aria-hidden="true">{icon}</span><div><strong>{week}</strong><p>{text}</p></div></li>)}</ol>
+    </div>;break;
+    case 5: content=<div className={styles.secret}>
+      <svg className={styles.briefcase} viewBox="0 0 200 170" aria-hidden="true">
+        <g className={styles.caseLid}><rect x="70" y="18" width="60" height="26" rx="9" fill="none" stroke="#173b2e" strokeWidth="9"/></g>
+        <g className={styles.papers}><rect x="46" y="30" width="44" height="56" rx="5" fill="#fff" stroke="#d4e3d8" strokeWidth="2"/><rect x="110" y="24" width="44" height="56" rx="5" fill="#d4f378"/><rect x="54" y="40" width="26" height="4" rx="2" fill="#245d42"/><rect x="54" y="50" width="20" height="4" rx="2" fill="#245d42" opacity=".5"/></g>
+        <rect x="20" y="40" width="160" height="112" rx="16" fill="#245d42"/>
+        <rect x="20" y="80" width="160" height="10" fill="#173b2e" opacity=".35"/>
+        <g className={styles.lockBody}><rect x="80" y="74" width="40" height="34" rx="7" fill="#d4f378" stroke="#173b2e" strokeWidth="4"/><circle cx="100" cy="88" r="4.5" fill="#173b2e"/><rect x="98" y="90" width="4" height="10" rx="2" fill="#173b2e"/></g>
+        <path className={styles.shackle} d="M87 76v-10a13 13 0 0 1 26 0v10" fill="none" stroke="#173b2e" strokeWidth="6" strokeLinecap="round"/>
+        <g className={styles.sparks} stroke="#d4f378" strokeWidth="5" strokeLinecap="round"><path d="M100 30v-16"/><path d="M60 46l-12-12"/><path d="M140 46l12-12"/></g>
+      </svg>
+      <div className={styles.secretText}>
+        <h2>{t("Hemos descubierto el truco que los reclutadores no te cuentan","The job search insight recruiters rarely share")}</h2>
+        <p>{t("Comparamos lo que sabes hacer, lo que buscas y los requisitos de cada oferta para proponerte puestos relevantes.","We compare your skills, preferences, and role requirements to find opportunities relevant to you.")}</p>
+      </div>
+    </div>;break;
+    case 7: {
+      const pick=(next:File|null)=>{setCvError("");setFile(null);if(next)try{resumeFormat(next,locale);setFile(next)}catch(error){setCvError((error as Error).message)}};
+      content=<div className={styles.uploadFlow}>
+        <ol className={styles.uploadSteps}>
+          <li data-done={Boolean(file)}><span>1</span>{t("Elige tu CV","Choose your résumé")}</li>
+          <li><span>2</span>{t("Pulsa «Leer mi CV»","Tap “Read my résumé”")}</li>
+          <li><span>3</span>{t("Revisa lo que encontramos","Check what we found")}</li>
+        </ol>
+        <label className={styles.dropzone} data-ready={Boolean(file)} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();pick(event.dataTransfer.files?.[0]??null)}}>
+          <input type="file" accept=".pdf,.doc,.docx" onChange={event=>pick(event.target.files?.[0]??null)}/>
+          <span className={styles.dropIcon} aria-hidden="true">{file?"✓":"↑"}</span>
+          <strong>{file?file.name:t("Pulsa aquí para elegir tu CV","Tap here to choose your résumé")}</strong>
+          <small>{file?t("Listo. Pulsa «Leer mi CV» abajo, o toca aquí para cambiarlo.","Ready. Tap “Read my résumé” below, or tap here to change it."):t("o arrástralo aquí · PDF o DOCX · hasta 10 MB","or drag it here · PDF or DOCX · up to 10 MB")}</small>
+        </label>
+        {cvError&&<p role="alert" className={styles.error}>{cvError}</p>}
+        <label className={styles.check}><input type="checkbox" checked={draft.offerEmails} onChange={event=>patch({offerEmails:event.target.checked,offerDecisionAt:new Date().toISOString()})}/>{t("Quiero recibir ofertas de empleo por correo","I want to receive job offers by email")}</label>
+        <button type="button" className={styles.textButton} onClick={skipCv}>{t("Ahora no tengo mi CV · continuar sin él","I don’t have it now · continue without it")}</button>
+      </div>;break;
+    }
+    case 8: content=<div className={styles.panel}>{phase===2?<span className={styles.readDone} aria-hidden="true">✓</span>:<div className={styles.scan} aria-hidden="true"><i/><i/><i/><b/></div>}
+      <p role="status">{busy?[
+        t("Abriendo tu CV…","Opening your résumé…"),
+        t("Leyendo tu experiencia…","Reading your experience…"),
+        t("Buscando tus puestos y palabras clave…","Finding your roles and keywords…"),
+        t("Casi listo. Algunos CV tardan un poco más…","Almost there. Some résumés take a little longer…"),
+      ][readingStage]:phase===2?t("Pasamos al siguiente paso…","Moving to the next step…"):""}</p>
+      {busy&&readingStage>=3&&<button type="button" className={styles.textButton} onClick={skipCv}>{t("Continuar sin CV","Continue without a résumé")}</button>}
       {cvError&&<><p role="alert" className={styles.error}>{cvError}</p><div className={styles.chips}><button onClick={parse}>{t("Reintentar","Retry")}</button><button onClick={()=>go(7)}>{t("Cambiar archivo","Change file")}</button><button onClick={skipCv}>{t("Continuar sin CV","Continue without a résumé")}</button></div></>}
     </div>;break;
     case 10: content=<>{resume.titles.length+resume.skills.length+resume.years.length>0?<>
       {summary([[t("Puestos detectados","Detected roles"),resume.titles.join(", ")],[t("Años mencionados","Years mentioned"),resume.years.join(", ")]])}
       {resume.skills.length>0&&<div className={styles.panel}><h2>{t("Palabras clave","Keywords")}</h2>{chips(resume.skills)}</div>}
     </>:<p className={styles.lead}>{t("No hay datos extraídos para mostrar. Puedes escribir tus puestos objetivo en el próximo paso.","There are no extracted details to show. You can add target titles in the next step.")}</p>}</>;break;
-    case 11: case 18: {
-      const isTitles=step===11, key=isTitles?"titles":"countries";
-      const suggestions=isTitles?resume.titles:[...countries.map(country=>country[0])];
-      const together=[...new Set([...suggestions,...draft[key]])];
-      const toggle=(value:string)=>patch({[key]:draft[key].includes(value)?draft[key].filter(item=>item!==value):[...draft[key],value].slice(0,12)});
+    case 11: {
+      const together=[...new Set([...resume.titles,...draft.titles])];
+      const toggle=(value:string)=>patch({titles:draft.titles.includes(value)?draft.titles.filter(item=>item!==value):[...draft.titles,value].slice(0,12)});
       content=<>
         <div className={styles.panel}>
           <label className={styles.field}>{t("Tu ciudad o región","Your city or region")}<input value={draft.city} onChange={event=>patch({city:event.target.value})} maxLength={100} placeholder={t("Por ejemplo, Barcelona","For example, Barcelona")}/></label>
           <label className={styles.field}>{t("Tu país","Your country")}<input value={draft.country} onChange={event=>patch({country:event.target.value})} maxLength={100} placeholder={t("Por ejemplo, España","For example, Spain")}/></label>
-          <p>{isTitles?t("Usamos tu ubicación para ordenar las ofertas cercanas.","We use your location to rank nearby jobs."):t("Los países de abajo indican dónde aceptarías una oferta remota.","The countries below indicate where you would accept remote work.")}</p>
+          <p>{t("Usamos tu ubicación para ordenar las ofertas cercanas y las remotas de tu país.","We use your location to rank nearby jobs and remote jobs open to your country.")}</p>
         </div>
-        {together.length>0&&chips(together,toggle,isTitles?value=>value:countryLabel,draft[key])}
-        <form className={styles.add} onSubmit={event=>add(event,key)}><label>{isTitles?t("Añade un puesto","Add a title"):t("Añade un país","Add a country")}<input value={entry} onChange={event=>setEntry(event.target.value)} maxLength={100}/></label><button type="submit">{t("Añadir","Add")}</button></form>
+        {together.length>0&&chips(together,toggle,value=>value,draft.titles)}
+        <form className={styles.add} onSubmit={event=>add(event,"titles")}><label>{t("Añade un puesto","Add a title")}<input value={entry} onChange={event=>setEntry(event.target.value)} maxLength={100}/></label><button type="submit">{t("Añadir","Add")}</button></form>
       </>;break;
     }
     case 13: content=<>{summary([[t("Prioridad","Priority"),answer(9)],[t("Puestos objetivo","Target roles"),draft.titles.join(", ")],[t("Nivel objetivo","Target level"),answer(12)]])}<h2>{t("Ejemplos del catálogo","Examples from the catalogue")}</h2><div className={styles.jobGrid}>{ranked.slice(0,2).map(job=>jobCard(job,true))}</div></>;break;
@@ -258,7 +310,10 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
       <label>{t("Máximo","Maximum")}<output>{money(draft.salaryMax)}</output><input type="range" min={0} max={300000} step={1000} value={draft.salaryMax} onChange={event=>patch({salaryMax:Math.max(Number(event.target.value),draft.salaryMin)})}/></label></div>;break;
     case 20: content=<label className={styles.field}>{t("Industria (opcional)","Industry (optional)")}<input value={draft.industry} maxLength={140} onChange={event=>patch({industry:event.target.value})} placeholder={t("Por ejemplo, salud o tecnología","For example, healthcare or technology")}/></label>;break;
     case 21: content=<>{summary([[t("Rango salarial","Salary range"),money(draft.salaryMin)+" – "+money(draft.salaryMax)],[t("Tipo de empleo","Employment type"),answer(15)],[t("Modalidad","Work mode"),answer(16)],[t("Mudanza","Relocation"),answer(17)],[t("Tu ubicación","Your location"),[draft.city,draft.country].filter(Boolean).join(", ")],[t("Países para remoto","Remote locations"),draft.countries.map(countryLabel).join(", ")],[t("Autorización","Work authorization"),draft.answers[19]==="other"?draft.authorizationDetail:answer(19)],[t("Industria","Industry"),draft.industry]])}<div className={styles.jobGrid}>{ranked.slice(0,2).map(job=>jobCard(job,true))}</div></>;break;
-    case 23: content=<label className={styles.field}>{t("Empresas, separadas por comas (opcional)","Companies, separated by commas (optional)")}<textarea rows={4} maxLength={700} value={draft.excluded} onChange={event=>patch({excluded:event.target.value})}/></label>;break;
+    case 23: content=<>
+      <label className={styles.field}>{t("Empresas, separadas por comas","Companies, separated by commas")}<textarea rows={4} maxLength={700} value={draft.excluded} onChange={event=>patch({excluded:event.target.value})} placeholder={t("Por ejemplo, tu empresa actual","For example, your current employer")}/></label>
+      <button type="button" className={styles.none} onClick={()=>{patch({excluded:""});go(24)}}>{t("Ninguna, continuar","None, continue")} <span aria-hidden="true">›</span></button>
+    </>;break;
     case 24: content=<>{summary([[t("Modo de candidatura","Application mode"),answer(22)],[t("Empresas excluidas","Excluded companies"),draft.excluded||t("Ninguna","None")],[t("Ofertas por correo","Job offers by email"),draft.offerEmails?t("Sí","Yes"):t("No","No")]])}<p className={styles.lead}>{t("Esta selección guarda una preferencia para la vista previa.","This selection saves a preference for the preview.")}</p></>;break;
     case 25: content=<div className={styles.stat}><strong>{count}</strong><p>{t("ofertas en la muestra del catálogo","jobs in the catalogue sample")}</p><small>{t("La cifra propuesta de 20.000 empleos analizados al día está pendiente de validación.","The proposed figure of 20,000 jobs analysed per day is pending verification.")}</small></div>;break;
     case 26: content=<div className={styles.panel}><div className={styles.scan} aria-hidden="true"><i/><i/><i/><b/></div><p role="status">{t("Ordenando vacantes según tus preferencias.","Ordering vacancies based on your preferences.")}</p></div>;break;
@@ -286,7 +341,7 @@ export default function OnboardingPreview({experiment=false}:{experiment?:boolea
     {(step>1||canAdvance)&&<footer className={styles.footer}>
       {step>1&&<button className={styles.back} onClick={back} disabled={busy}>{t("Atrás","Back")}</button>}
       {(!question||Boolean(draft.answers[step]))&&step!==26&&step!==27&&<button className={styles.primary} disabled={step===7?!file||busy:!canAdvance} onClick={step===7?parse:advance}>
-        {step===10?t("Sí, soy yo","Yes, that’s me"):step===29?t("Acceder a Landeo","Continue to sign in"):t("Continuar","Continue")}
+        {step===7?(file?t("Leer mi CV","Read my résumé"):t("Primero elige tu CV","Choose your résumé first")):step===10?t("Sí, soy yo","Yes, that’s me"):step===29?t("Acceder a Landeo","Continue to sign in"):t("Continuar","Continue")}
       </button>}
     </footer>}
   </main>;

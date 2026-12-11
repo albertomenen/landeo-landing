@@ -87,3 +87,54 @@
 @media(max-width:380px){.shell .swipes button{padding:7px;font-size:.85rem}}
 @media(prefers-reduced-motion:reduce){.shell *,.shell *::before{animation:none!important;transition:none!important}}
 
+
+/* Step 4 · first month roadmap */
+.roadmap ol{list-style:none;margin:14px 0 0;padding:0;position:relative;display:grid;gap:14px}
+.roadmap ol::before{content:"";position:absolute;left:23px;top:24px;bottom:24px;width:3px;border-radius:3px;background:var(--green);transform-origin:top;animation:grow 2.4s ease-out both}
+.roadmap li{position:relative;display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px 12px 0;opacity:0;animation:arrive .5s ease both;animation-delay:calc(var(--i) * .55s + .15s)}
+.roadmap li>span{flex:none;display:grid;place-items:center;width:48px;height:48px;margin-left:-1px;border-radius:50%;background:var(--lime);border:3px solid #f7faf4;font-size:1.35rem;position:relative;z-index:1;animation:bloom .5s ease both;animation-delay:calc(var(--i) * .55s + .25s)}
+.roadmap li strong{display:block;font-size:.82rem;text-transform:uppercase;letter-spacing:.06em;color:var(--green)}
+.roadmap li p{margin:2px 0 0;font-weight:650}
+.roadmap li:last-child{background:var(--soft);border-color:var(--green)}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+
+/* Step 5 · briefcase whose padlock breaks open */
+.secret{display:grid;justify-items:center;gap:6px;text-align:center}
+.briefcase{width:min(230px,62vw);height:auto;overflow:visible;margin-top:56px}
+.shackle{transform-box:fill-box;transform-origin:20% 100%;animation:shackle 2.2s ease both}
+.lockBody{transform-box:fill-box;transform-origin:center;animation:lockFall 2.2s ease both}
+.caseLid{transform-box:fill-box;transform-origin:center bottom;animation:lid 2.2s ease both}
+.papers{opacity:0;transform-box:fill-box;transform-origin:center bottom;animation:papers 2.2s ease both}
+.sparks{opacity:0;animation:sparks 2.2s ease both}
+.secretText{opacity:0;animation:arrive .6s ease both;animation-delay:2s}
+.secretText h2{margin:6px 0 8px;font-size:clamp(1.3rem,4.5vw,1.7rem);font-weight:850;letter-spacing:-.02em;line-height:1.15}
+.secretText p{margin:0;color:var(--muted)}
+@keyframes shackle{0%,10%{transform:none}14%,22%,30%{transform:rotate(-4deg)}18%,26%{transform:rotate(4deg)}45%{transform:translateY(-12px) rotate(0)}70%,100%{transform:translate(18px,-22px) rotate(38deg);opacity:0}}
+@keyframes lockFall{0%,10%{transform:none}14%,22%,30%{transform:rotate(-4deg)}18%,26%{transform:rotate(4deg)}45%{transform:none;opacity:1}75%,100%{transform:translateY(60px) rotate(-25deg);opacity:0}}
+@keyframes lid{0%,55%{transform:none}75%,100%{transform:translateY(-10px)}}
+@keyframes papers{0%,55%{opacity:0;transform:translateY(40px)}60%{opacity:1}85%,100%{opacity:1;transform:translateY(-50px) rotate(var(--tilt,0deg))}}
+@keyframes sparks{0%,45%{opacity:0}55%{opacity:1}80%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.shackle,.lockBody,.sparks{opacity:0}.papers,.secretText,.roadmap li{opacity:1}}
+
+/* Step 7 · step-by-step résumé upload */
+.uploadFlow{display:grid;gap:14px}
+.uploadSteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.uploadSteps li{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.92rem;line-height:1.2}
+.uploadSteps span{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--soft);border:1px solid var(--line);font-weight:800}
+.uploadSteps li:first-child span,.uploadSteps li[data-done=true]+li span{background:var(--green);color:#fff;border-color:var(--green)}
+.uploadSteps li[data-done=true] span{background:var(--lime);color:var(--ink)}
+.dropzone{position:relative;display:grid;justify-items:center;gap:6px;text-align:center;padding:34px 18px;border:2px dashed var(--green);border-radius:20px;background:#fff;cursor:pointer;transition:background .2s ease}
+.dropzone:hover{background:var(--soft)}
+.dropzone[data-ready=true]{border-style:solid;background:var(--soft)}
+.dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.dropzone:focus-within{outline:3px solid var(--lime);outline-offset:2px}
+.dropzone strong{font-size:1.12rem;word-break:break-word}
+.dropzone small{color:var(--muted)}
+.dropIcon{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--green);color:#fff;font-size:1.6rem;font-weight:800;animation:nudge 1.6s ease-in-out infinite}
+.dropzone[data-ready=true] .dropIcon{background:var(--lime);color:var(--ink);animation:bloom .4s ease both}
+@keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@media(max-width:520px){.uploadSteps{grid-template-columns:1fr}}
+
+/* Step 23 · "None" shortcut */
+.shell button.none{justify-self:start;display:flex;gap:10px;align-items:center;margin-top:12px;width:100%;justify-content:space-between}
+.readDone{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;background:var(--lime);color:var(--ink);font-size:2rem;font-weight:900;animation:bloom .45s ease both}
