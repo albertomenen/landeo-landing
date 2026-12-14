@@ -8,6 +8,7 @@ import {createSupabaseBrowserClient,getOAuthProviderAvailability,type OAuthProvi
 import {AUTH_EMAIL_CODE_LENGTH,AUTH_LEGACY_CODE_LENGTH,AUTH_MAX_CODE_LENGTH,AUTH_PENDING_KEY,AUTH_RESEND_SECONDS,isValidAuthCode,withTimeout,authDestination,authErrorCategory,parsePendingCode,readableAuthError,safeAuthNext} from "../lib/auth-flow";
 import {trackProductEvent} from "../lib/analytics";
 import {safeErrorCode} from "../lib/onboarding-operation";
+import {SelectedPlanNote} from "./SelectedPlanNote";
 
 const OAUTH_REDIRECT_TIMEOUT_MS=10_000;
 
@@ -104,6 +105,7 @@ export default function AuthCard({mode,preview=false,onboardingExperiment=false,
     <span className="auth-icon">{mode==="login"?"↗":"✦"}</span><p className="overline">{preview||onboardingExperiment?t("TU CUENTA LANDEO","YOUR LANDEO ACCOUNT"):mode==="login"?"TE DAMOS LA BIENVENIDA":"EMPIEZA GRATIS"}</p>
     <h1>{preview||onboardingExperiment?t("Accede para continuar","Sign in to continue"):mode==="login"?"Vuelve a tus oportunidades.":"Crea tu perfil universal."}</h1>
     <p>{preview||onboardingExperiment?t("Entra o crea tu cuenta con Google o con un código por correo.","Sign in or create an account with Google or an email code."):mode==="login"?"Accede con Google o con un código por email, sin contraseña.":"Explora y guarda empleos gratis. Solo pagarás si decides postularte."}</p>
+    {mode==="signup"&&!preview&&!onboardingExperiment&&<SelectedPlanNote locale={locale}/>}
     {inAppBrowser&&<p className="auth-browser-hint">{t("Estás dentro del navegador de otra aplicación. Para usar Google, abre Landeo en Chrome o Safari desde el menú ⋮. También puedes acceder aquí con tu código por email.","You are using an in-app browser. To use Google, open Landeo in Chrome or Safari from the ⋮ menu, or sign in here with an email code.")}</p>}
     {sent?<div className="magic-sent" data-clarity-mask="true"><h2>{t("Revisa tu correo","Check your email")}</h2>
       <p role="status">{t("Introduce el código que te hemos enviado a","Enter the code we sent to")} <strong>{requestedEmail}</strong>. {t("Puedes consultar el correo en otra aplicación y volver aquí.","You can check your email in another app and return here.")}</p>

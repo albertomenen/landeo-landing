@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "../../components/SafeLink";
-import type { LandingLocale } from "../../lib/locale";
+import { rememberLocale, type LandingLocale } from "../../lib/locale";
 
 const copy = {
   es: {
@@ -162,7 +162,7 @@ export default function AffiliateProgram({ initialLocale }: { initialLocale: Lan
 
   function changeLocale(next: LandingLocale) {
     setLocale(next);
-    window.localStorage.setItem("landeo-locale", next);
+    rememberLocale(next);
   }
 
   return (

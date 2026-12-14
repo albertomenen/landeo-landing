@@ -70,6 +70,7 @@ import { nextProfileForm, type ProfileFormValues } from "../lib/profile-form";
 import { trackProductEvent } from "../lib/analytics";
 import { regionalPlans } from "../lib/regional-pricing";
 import { loadPriceRegion, usePriceRegionState } from "../lib/use-price-region";
+import { rememberLocale } from "../lib/locale";
 
 export type ProductView =
   | "jobs"
@@ -610,7 +611,7 @@ export default function ProductApp({
   };
   const changeLocale = (nextLocale: DashboardLocale) => {
     setLocale(nextLocale);
-    window.localStorage.setItem("landeo-locale", nextLocale);
+    rememberLocale(nextLocale);
     document.documentElement.lang = nextLocale;
   };
   const t = dashboardCopy[locale];

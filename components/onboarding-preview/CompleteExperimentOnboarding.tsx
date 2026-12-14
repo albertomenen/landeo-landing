@@ -6,6 +6,7 @@ import {completeWebOnboarding, loadProfile} from "../../lib/landeo";
 import {getResilientSession} from "../../lib/supabase/client";
 import {clearExperimentDraft, readDraft} from "./draft";
 import Link from "../SafeLink";
+import { rememberLocale } from "../../lib/locale";
 
 const authorization:Record<string,string>={eu:"citizen", resident:"permit", blue:"permit", permit:"permit", authorized:"permit", "not-yet":"sponsorship", other:"unsure"};
 const modes:Record<string,string>={remote:"Remoto",hybrid:"Híbrido",onsite:"Presencial"};
@@ -47,7 +48,7 @@ export default function CompleteExperimentOnboarding({locale}:{locale:"es"|"en"}
         },
       });
       if(updated)trackProductEvent("onboarding_completed",{total_steps:29});
-      try{localStorage.setItem("landeo-locale",locale)}catch{/* Optional. */}
+      rememberLocale(locale);
       await clearExperimentDraft().catch(()=>{});
       window.location.replace(updated?"/onboarding/new/plans?lang="+locale:"/app/jobs");
     }catch(reason){

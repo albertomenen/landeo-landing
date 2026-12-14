@@ -20,6 +20,7 @@ import { CvUploadError, resumeFormat } from "../lib/cv-upload";
 import { createSupabaseBrowserClient, getResilientSession } from "../lib/supabase/client";
 import { trackProductEvent } from "../lib/analytics";
 import { onboardingOperation, OnboardingOperationError, safeErrorCode, type OnboardingStage } from "../lib/onboarding-operation";
+import { rememberLocale } from "../lib/locale";
 
 type Locale = "es" | "en";
 type Step =
@@ -763,7 +764,7 @@ export default function Onboarding() {
   }, []);
   useEffect(() => {
     document.documentElement.lang = locale;
-    try { localStorage.setItem("landeo-locale", locale); } catch { /* Optional storage. */ }
+    rememberLocale(locale);
   }, [locale]);
   useEffect(() => {
     if (draftReady) try {

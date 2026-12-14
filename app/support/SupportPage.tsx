@@ -2,7 +2,7 @@
 
 import {useEffect,useState} from "react";
 import Link from "../../components/SafeLink";
-import type {LandingLocale} from "../../lib/locale";
+import {rememberLocale,type LandingLocale} from "../../lib/locale";
 
 const supportEmail="alberto@haired.app";
 
@@ -71,7 +71,7 @@ export default function SupportPage({initialLocale}:{initialLocale:LandingLocale
   const[locale,setLocale]=useState<LandingLocale>(initialLocale);const[copied,setCopied]=useState(false);const text=copy[locale];
   useEffect(()=>{const saved=window.localStorage.getItem("landeo-locale");if(saved==="es"||saved==="en")queueMicrotask(()=>setLocale(saved))},[]);
   useEffect(()=>{document.documentElement.lang=locale},[locale]);
-  function changeLocale(next:LandingLocale){setLocale(next);setCopied(false);window.localStorage.setItem("landeo-locale",next)}
+  function changeLocale(next:LandingLocale){setLocale(next);setCopied(false);rememberLocale(next)}
   async function copyAddress(){await navigator.clipboard.writeText(supportEmail);setCopied(true);window.setTimeout(()=>setCopied(false),1800)}
   return <main className="support-page">
     <header className="support-header"><Link className="brand" href="/" aria-label="Landeo"><span className="brand-mark" aria-hidden="true">L</span><span>Landeo</span></Link><nav aria-label={text.nav.label}><Link href="/">{text.nav.home}</Link><Link href="/pricing">{text.nav.pricing}</Link><Link href="/login">{text.nav.login}</Link><div className="language-switcher" role="group" aria-label={text.language}><span aria-hidden="true">◎</span><button type="button" className={locale==="es"?"active":""} aria-pressed={locale==="es"} onClick={()=>changeLocale("es")}>ES</button><i/><button type="button" className={locale==="en"?"active":""} aria-pressed={locale==="en"} onClick={()=>changeLocale("en")}>EN</button></div></nav></header>

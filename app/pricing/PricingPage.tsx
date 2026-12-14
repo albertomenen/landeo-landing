@@ -3,7 +3,7 @@
 import {useEffect,useState} from "react";
 import Link from "../../components/SafeLink";
 import {PricingActions} from "../../components/PricingActions";
-import type {LandingLocale} from "../../lib/locale";
+import {rememberLocale,type LandingLocale} from "../../lib/locale";
 import {regionalPlans,type PriceRegion} from "../../lib/regional-pricing";
 import {usePriceRegion} from "../../lib/use-price-region";
 
@@ -38,7 +38,7 @@ export default function PricingPage({initialLocale,initialRegion="default"}:{ini
   const regional=regionalPlans(usePriceRegion(initialRegion),locale);const prices=regional.byId;
   useEffect(()=>{const saved=window.localStorage.getItem("landeo-locale");if(saved==="es"||saved==="en")queueMicrotask(()=>setLocale(saved))},[]);
   useEffect(()=>{document.documentElement.lang=locale},[locale]);
-  function changeLocale(next:LandingLocale){setLocale(next);window.localStorage.setItem("landeo-locale",next)}
+  function changeLocale(next:LandingLocale){setLocale(next);rememberLocale(next)}
   return <main className="pricing-page-new">
     <header className="pricing-header"><Link className="brand" href="/" aria-label="Landeo"><span className="brand-mark" aria-hidden="true">L</span><span>Landeo</span></Link><nav aria-label={text.nav.label}><Link href="/">{text.nav.home}</Link><Link href="/login">{text.nav.login}</Link><div className="language-switcher" role="group" aria-label={text.language}><span aria-hidden="true">◎</span><button type="button" className={locale==="es"?"active":""} aria-pressed={locale==="es"} onClick={()=>changeLocale("es")}>ES</button><i/><button type="button" className={locale==="en"?"active":""} aria-pressed={locale==="en"} onClick={()=>changeLocale("en")}>EN</button></div></nav></header>
     <section className="pricing-launch-hero"><span className="affiliate-kicker">{text.eyebrow}</span><h1>{text.title}<br/><em>{text.accent}</em></h1><p>{text.lead}</p><small>✓ {text.free}</small></section>

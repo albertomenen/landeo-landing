@@ -3,7 +3,7 @@
 import {useEffect,useState,type MouseEvent} from "react";
 import Link from "../components/SafeLink";
 import SignupLink from "../components/SignupLink";
-import type {LandingLocale} from "../lib/locale";
+import {rememberLocale,type LandingLocale} from "../lib/locale";
 
 const copy={
   es:{
@@ -210,7 +210,7 @@ export default function LandingPage({initialLocale}:{initialLocale:LandingLocale
 
   function changeLocale(next:LandingLocale){
     setLocale(next);
-    window.localStorage.setItem("landeo-locale",next);
+    rememberLocale(next);
   }
 
   function showHowItWorks(event:MouseEvent<HTMLAnchorElement>){

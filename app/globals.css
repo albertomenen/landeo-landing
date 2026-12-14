@@ -12594,3 +12594,7 @@ h1 em:after {
 /* ATS review step: clip instead of hidden so the panel can never be scrolled sideways
    (the slide-in transition plus long content could leave it shifted left). */
 .onboarding-v2 > .onboarding-panel.step-ats { overflow: clip; }
+
+.auth-card .auth-selected-plan { background: #f1f6ee; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; text-align: left; display: grid; gap: 4px; }
+.auth-card .auth-selected-plan p { margin: 0; font-size: 14px; }
+.auth-card .auth-selected-plan a { font-weight: 700; }
