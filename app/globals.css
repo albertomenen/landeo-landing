@@ -12590,3 +12590,7 @@ h1 em:after {
 .welcome-briefcase{display:block;margin:40px auto 4px;width:min(190px,52vw)}
 @media(max-width:520px){.resume-steps{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.resume-drop i{animation:none!important}}
+
+/* ATS review step: clip instead of hidden so the panel can never be scrolled sideways
+   (the slide-in transition plus long content could leave it shifted left). */
+.onboarding-v2 > .onboarding-panel.step-ats { overflow: clip; }

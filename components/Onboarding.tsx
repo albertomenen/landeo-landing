@@ -13,6 +13,8 @@ import Link from "./SafeLink";
 import { Brand } from "./Brand";
 import { OnboardingIcon } from "./OnboardingIcon";
 import { FirstMonthRoadmap, UnlockedBriefcase } from "./OnboardingVisuals";
+import { AtsFindings, AtsScanning, atsStyles } from "./ats-review/AtsReviewParts";
+import { needsTailoringOnly, reviewResume, type AtsReview } from "../lib/ats-review";
 import { completeWebOnboarding } from "../lib/landeo";
 import { CvUploadError, resumeFormat } from "../lib/cv-upload";
 import { createSupabaseBrowserClient, getResilientSession } from "../lib/supabase/client";
@@ -41,6 +43,7 @@ type Step =
   | "source"
   | "promo"
   | "resume"
+  | "ats"
   | "welcome";
 type Choice = {
   id: string;
@@ -92,6 +95,7 @@ const steps: Step[] = [
   "source",
   "promo",
   "resume",
+  "ats",
   "welcome",
 ];
 // Single-choice steps: tapping an option moves on, so Continue only shows once an answer exists (e.g. after going back).
@@ -417,6 +421,7 @@ const copy = {
       source: "¿Cómo conociste Landeo?",
       promo: "¿Tienes un código promocional?",
       resume: "Sube tu CV",
+      ats: "Así ven tu CV los filtros",
     },
     subtitles: {
       search: "Adaptaremos las oportunidades y el ritmo a tu situación.",
@@ -438,6 +443,7 @@ const copy = {
         "Si tienes un código de Stripe, puedes añadirlo ahora o saltar este paso.",
       resume:
         "Tu CV se guarda de forma privada y se usa para preparar candidaturas que tú autorices.",
+      ats: "Lo hemos revisado como lo hace un ATS, el programa que lee los CV antes que una persona.",
     },
   },
   en: {
@@ -484,6 +490,7 @@ const copy = {
       source: "How did you hear about Landeo?",
       promo: "Do you have a promo code?",
       resume: "Upload your résumé",
+      ats: "How filters see your résumé",
     },
     subtitles: {
       search: "We’ll tailor your opportunities and pace to your situation.",
@@ -506,6 +513,7 @@ const copy = {
       promo: "If you have a Stripe code, add it now or skip this step.",
       resume:
         "Your résumé stays private and is used to prepare applications you authorize.",
+      ats: "We checked it the way an ATS does: the software that reads résumés before a person does.",
     },
   },
 } as const;
@@ -647,6 +655,8 @@ export default function Onboarding() {
     [locale, setLocale] = useState<Locale>("es"),
     [answers, setAnswers] = useState<Answers>(initial),
     [resume, setResume] = useState<File | null>(null),
+    [ats, setAts] = useState<{ file: File; review: AtsReview | null; failed: boolean } | null>(null),
+    [atsStage, setAtsStage] = useState(0),
     [saving, setSaving] = useState(false),
     [uploadAttempt, setUploadAttempt] = useState(0),
     [uploadFailed, setUploadFailed] = useState(false),
@@ -911,6 +921,36 @@ export default function Onboarding() {
     trackProductEvent(`onboarding_step_${index + 1}_completed`, {step_number:index+1});
     moveTo(index + 1);
   };
+  // ATS review of the chosen résumé, run once per file when the user reaches that step.
+  const atsRun = useRef<{ file: File | null; id: number }>({ file: null, id: 0 });
+  const localeRef = useRef(locale);
+  useEffect(() => { localeRef.current = locale; });
+  useEffect(() => {
+    if (step !== "ats" || !resume || atsRun.current.file === resume) return;
+    const file = resume;
+    const id = atsRun.current.id + 1;
+    atsRun.current = { file, id };
+    const current = () => atsRun.current.id === id;
+    const timers = [700, 1400, 2100].map((ms, stageIndex) => window.setTimeout(() => { if (current()) setAtsStage(stageIndex + 1); }, ms));
+    const minimum = new Promise(resolve => window.setTimeout(resolve, 2600));
+    queueMicrotask(() => { if (current()) { setAtsStage(0); setAts({ file, review: null, failed: false }); } });
+    (async () => {
+      try {
+        const doc = await (await import("./ats-review/extract")).extractForAts(file, localeRef.current);
+        const review = reviewResume(doc, localeRef.current);
+        await minimum;
+        if (!current()) return;
+        setAts({ file, review, failed: false });
+        trackProductEvent("onboarding_ats_review", { score: review.score, issues: review.issues.length, top_issue: review.issues[0]?.id ?? "none", tailor_only: needsTailoringOnly(review) });
+      } catch {
+        await minimum;
+        if (!current()) return;
+        setAts({ file, review: null, failed: true });
+        trackProductEvent("onboarding_ats_review_failed", {});
+      }
+    })();
+    return () => timers.forEach(window.clearTimeout);
+  }, [step, resume]);
   const nextRef = useRef(next);
   useEffect(() => { nextRef.current = next; });
   useEffect(() => {
@@ -1409,6 +1449,34 @@ export default function Onboarding() {
         <p>{t.promoHelp}</p>
       </m.div>,
     );
+  else if (step === "ats") {
+    const review = ats?.file === resume ? ats?.review : null;
+    const es = locale === "es";
+    body = question(
+      "ats",
+      <div className={atsStyles.embed}>
+        {ats?.file === resume && ats?.failed ? (
+          <p className="onboarding-lead">{es ? "No hemos podido revisar este archivo (pasa con algunos PDF escaneados y con .doc). Lo usaremos igualmente para tus candidaturas." : "We couldn't review this file (it happens with some scanned PDFs and .doc files). We'll still use it for your applications."}</p>
+        ) : review ? (
+          <>
+            <AtsFindings review={review} locale={locale} />
+            {needsTailoringOnly(review) ? (
+              <p className={atsStyles.embedNote}>{es ? "Tu CV está listo para tus candidaturas." : "Your résumé is ready for your applications."}</p>
+            ) : (
+              <div className={atsStyles.embedNote}>
+                <p>{es ? "Cada candidatura se envía con este CV. Puedes arreglarlo y subirlo de nuevo ahora, o seguir y cambiarlo cuando quieras desde tu perfil." : "Every application is sent with this résumé. You can fix it and upload it again now, or continue and change it any time from your profile."}</p>
+                <button type="button" onClick={() => { trackProductEvent("onboarding_ats_reupload", { score: review.score }); moveTo(steps.indexOf("resume")); }}>
+                  {es ? "Subir otra versión" : "Upload another version"}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <AtsScanning locale={locale} stage={atsStage} />
+        )}
+      </div>,
+    );
+  }
   else if (step === "resume")
     body = question(
       "resume",
