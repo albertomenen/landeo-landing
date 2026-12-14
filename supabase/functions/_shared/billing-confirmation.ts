@@ -28,7 +28,7 @@ export function confirmationText(acceptance:Acceptance,session:any,subscription:
     acceptance.consent_text,
     acceptance.policy_snapshot,
     acceptance.terms_snapshot,
-    es?"Conserva este email como copia de las condiciones aceptadas. Para desistimiento, incidencias o cobros: alberto@haired.app.":"Keep this email as a copy of the accepted conditions. For withdrawal, service issues or billing: alberto@haired.app.",
+    es?"Conserva este email como copia de las condiciones aceptadas. Para desistimiento, incidencias o cobros: soporte@getlandeo.com.":"Keep this email as a copy of the accepted conditions. For withdrawal, service issues or billing: soporte@getlandeo.com.",
   ].join("\n\n");
 }
 

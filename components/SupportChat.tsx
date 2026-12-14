@@ -32,7 +32,7 @@ export function SupportChat({ locale }: { locale: "es" | "en" }) {
       try {
         const result = await api();
         if (active) { setMessages(result.messages); setError(""); }
-      } catch { if (active) setError(t("No podemos cargar el chat. Volveremos a intentarlo. También puedes escribir a careers@haired.app.", "We can’t load the chat. We’ll retry. You can also email careers@haired.app.")); }
+      } catch { if (active) setError(t("No podemos cargar el chat. Volveremos a intentarlo. También puedes escribir a soporte@getlandeo.com.", "We can’t load the chat. We’ll retry. You can also email soporte@getlandeo.com.")); }
       finally { busy = false; if (active) setLoading(false); }
     }
     setLoading(true); void load();

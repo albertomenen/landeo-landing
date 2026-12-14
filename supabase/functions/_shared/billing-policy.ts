@@ -1,7 +1,7 @@
 // Immutable version: keep this document available for purchases that accepted it.
 export const BILLING_POLICY_VERSION = "2026-10-21";
 export type BillingLocale = "es" | "en";
-export const BILLING_SUPPORT_EMAIL = "alberto@haired.app";
+export const BILLING_SUPPORT_EMAIL = "soporte@getlandeo.com";
 export const billingConsent = {
   es: {
     terms: "He leído y acepto los Términos y la Política de pagos, cancelaciones y reembolsos. Entiendo que el plan se renueva automáticamente por el importe y periodo mostrados en Stripe hasta que cancele la renovación.",

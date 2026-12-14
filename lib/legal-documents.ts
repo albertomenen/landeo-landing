@@ -4,7 +4,7 @@ export type LegalKind = "privacy" | "terms" | "authorization" | "refunds";
 type LegalSection = { title: string; paragraphs?: string[]; bullets?: string[] };
 type LegalDocument = { title: string; intro: string; updated: string; notice: string; sections: LegalSection[] };
 
-export const contact = "alberto@haired.app";
+export const contact = "soporte@getlandeo.com";
 
 export const documents: Record<LandingLocale, Record<LegalKind, LegalDocument>> = {
   en: {

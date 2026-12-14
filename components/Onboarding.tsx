@@ -1525,7 +1525,7 @@ export default function Onboarding() {
     );
   else body = <Welcome locale={locale} />;
   const reportReady=reportDescription.trim().length>=10;
-  const supportHref = `mailto:careers@haired.app?subject=${encodeURIComponent(locale === "es" ? "Problema durante el onboarding de Landeo" : "Problem during Landeo onboarding")}&body=${encodeURIComponent(locale === "es" ? `Hola, he encontrado un problema en el paso ${index + 1} del onboarding.\n\nDescripción:\n${reportDescription.trim()}\n\nMensaje técnico:\n${error||"Sin mensaje visible"}` : `Hi, I found a problem on step ${index + 1} of onboarding.\n\nDescription:\n${reportDescription.trim()}\n\nTechnical message:\n${error||"No visible message"}`)}`;
+  const supportHref = `mailto:soporte@getlandeo.com?subject=${encodeURIComponent(locale === "es" ? "Problema durante el onboarding de Landeo" : "Problem during Landeo onboarding")}&body=${encodeURIComponent(locale === "es" ? `Hola, he encontrado un problema en el paso ${index + 1} del onboarding.\n\nDescripción:\n${reportDescription.trim()}\n\nMensaje técnico:\n${error||"Sin mensaje visible"}` : `Hi, I found a problem on step ${index + 1} of onboarding.\n\nDescription:\n${reportDescription.trim()}\n\nTechnical message:\n${error||"No visible message"}`)}`;
   if (sessionMissing) {
     return (
       <main className="onboarding-page onboarding-v2 onboarding-checking" role="alert" aria-live="polite">

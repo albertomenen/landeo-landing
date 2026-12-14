@@ -4,7 +4,7 @@ import {useEffect,useState} from "react";
 import Link from "../../components/SafeLink";
 import {rememberLocale,type LandingLocale} from "../../lib/locale";
 
-const supportEmail="alberto@haired.app";
+const supportEmail="soporte@getlandeo.com";
 
 const copy={
   es:{
