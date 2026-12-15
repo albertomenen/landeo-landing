@@ -2,7 +2,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/http.ts";
 import { autoApplyGeographyCompatible } from "../_shared/auto-apply-geography.ts";
-import { hasActiveStripeSubscription } from "../_shared/subscription.ts";
+import { autoApplyDailyCap, hasActiveStripeSubscription } from "../_shared/subscription.ts";
 
 const required = (name: string) => {
   const value = Deno.env.get(name);
@@ -157,7 +157,8 @@ async function processUser(admin: any, settings: any, deadline: number) {
       .contains("answers", { autoApply: true })
       .gte("applied_at", dayStart.toISOString())
       .in("status", ["queued", "processing", "sent"]);
-    const remaining = Math.max(0, Number(settings.daily_limit ?? 3) - Number(sentToday ?? 0));
+    const dailyLimit = Math.min(Number(settings.daily_limit ?? 3), await autoApplyDailyCap(admin, settings.user_id));
+    const remaining = Math.max(0, dailyLimit - Number(sentToday ?? 0));
     if (!remaining) {
       const tomorrow = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
       await Promise.all([
