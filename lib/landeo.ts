@@ -1,6 +1,7 @@
 import {createClient,FunctionsHttpError,type User} from "@supabase/supabase-js";
 import {createSupabaseBrowserClient,getResilientSession} from "./supabase/client";
 import type {ApplyCapability,Job} from "./fixtures";
+import {freeApplicationAllowance,paywallVariant} from "./paywall-experiment";
 import {prioritizeJobsWithRemoteFallback,resolveCountryCode,cityLocationFilter,citySearchTerms,isJobLocationCompatible} from "./job-location";
 import {loadSalaryRates,prioritizeHighSalaryRemote} from "./job-salary-ranking";
 import {trackProductEvent} from "./analytics";
@@ -314,16 +315,20 @@ export async function submitApplication(jobId:string,answers:Record<string,unkno
   clearDashboardCaches();return data as ApplyOutcome;
 }
 
-/** Applications a web user without a plan can still send (the server allows 3).
- * One already sent for this job never uses another. Must match submit-application. */
-export const FREE_WEB_APPLICATIONS=3;
+/** Free applications this user gets before paying: 3, or 5/0 in the paywall A/B test. */
+export function freeApplicationsFor(user:Pick<User,"id"|"created_at">|null|undefined){
+  return user?freeApplicationAllowance(paywallVariant(user.id,user.created_at)):0;
+}
+/** Applications a web user without a plan can still send. One already sent for
+ * this job never uses another. Must match submit-application. */
 export async function freeApplicationsLeft(jobId?:string):Promise<number>{
   const user=await currentUser();if(!user)return 0;
+  const allowance=freeApplicationsFor(user);if(allowance<=0)return 0;
   const{data,error}=await createSupabaseBrowserClient().from("applications").select("job_id").eq("user_id",user.id).neq("status","failed");
-  if(error)return FREE_WEB_APPLICATIONS; // The server still enforces the limit.
+  if(error)return allowance; // The server still enforces the limit.
   const used=new Set((data??[]).map((row:{job_id:string})=>row.job_id));
-  if(jobId&&used.has(jobId))return Math.max(1,FREE_WEB_APPLICATIONS-used.size+1);
-  return Math.max(0,FREE_WEB_APPLICATIONS-used.size);
+  if(jobId&&used.has(jobId))return Math.max(1,allowance-used.size+1);
+  return Math.max(0,allowance-used.size);
 }
 
 export async function prepareCoverLetter(jobId:string):Promise<CoverLetterPreview>{

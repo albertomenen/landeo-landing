@@ -4,6 +4,7 @@ import { coverLetterLanguage } from "../_shared/cover-letter-language.ts";
 import { corsHeaders, json } from "../_shared/http.ts";
 import { sendApplicationPush } from "../_shared/push.ts";
 import { hasActiveStripeSubscription } from "../_shared/subscription.ts";
+import { freeApplicationAllowance, paywallVariant } from "../_shared/paywall-experiment.ts";
 
 const required = (name: string) => {
   const value = Deno.env.get(name);
@@ -139,17 +140,19 @@ async function hasApplicationAccess(admin: any, userId: string, platform?: Appli
   return hasRevenueCatApplicationAccess(userId, platform);
 }
 
-// Web users without a plan can send this many applications to try Landeo.
-// Every application that did not fail counts; one already sent for this job
-// (a retry or the cover-letter preview) never uses another.
-const FREE_WEB_APPLICATIONS = 3;
-
-async function hasFreeApplication(admin: any, userId: string, jobId: string) {
+// Web users without a plan can send a few applications to try Landeo: 3 for
+// accounts older than the paywall A/B test, 5 or 0 for new ones (see
+// _shared/paywall-experiment.ts). Every application that did not fail counts;
+// one already sent for this job (a retry or the cover-letter preview) never
+// uses another.
+async function hasFreeApplication(admin: any, user: { id: string; created_at?: string }, jobId: string) {
+  const allowance = freeApplicationAllowance(paywallVariant(user.id, user.created_at));
+  if (allowance <= 0) return false;
   const { data, error } = await admin.from("applications").select("job_id")
-    .eq("user_id", userId).neq("status", "failed");
+    .eq("user_id", user.id).neq("status", "failed");
   if (error) return false;
   const used = new Set((data ?? []).map((row: { job_id: string }) => row.job_id));
-  return used.has(jobId) || used.size < FREE_WEB_APPLICATIONS;
+  return used.has(jobId) || used.size < allowance;
 }
 
 async function addEvent(
@@ -257,7 +260,7 @@ Deno.serve(async (request) => {
     }
     const canApply = await hasApplicationAccess(admin, userData.user.id, body.platform) ||
       (body.platform === "web" && !isScheduledAutoApply &&
-        await hasFreeApplication(admin, userData.user.id, body.jobId));
+        await hasFreeApplication(admin, userData.user, body.jobId));
     if (!canApply) {
       return json({
         status: "failed",

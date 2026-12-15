@@ -1,6 +1,7 @@
 "use client";
 
 import {experimentCookie,experimentEntry,experimentSignupQuery,experimentTag,experimentVariant} from "../lib/onboarding-experiment";
+import {PAYWALL_EXPERIMENT,PAYWALL_EXPERIMENT_COOKIE} from "../lib/paywall-experiment";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -100,6 +101,12 @@ function browserExperimentVariant(){
   return experimentVariant(document.cookie.split("; ").find(pair=>pair.startsWith(experimentCookie+"="))?.split("=")[1]);
 }
 
+/** Paywall A/B arm (free5 / free0), set by the dashboard once the user is known. */
+function paywallExperimentVariant() {
+  const value=document.cookie.split("; ").find(pair=>pair.startsWith(PAYWALL_EXPERIMENT_COOKIE+"="))?.split("=")[1];
+  return value==="free5"||value==="free0"?value:undefined;
+}
+
 function pageArea(pathname: string) {
   if (pathname.startsWith("/app")) return "dashboard";
   if (pathname === "/onboarding" || pathname.startsWith("/onboarding/new")) return "onboarding";
@@ -173,6 +180,8 @@ function TrackedAnalytics({
       window.clarity?.("set", "page_area", pageArea(pathname));
       window.clarity?.("set", "language", locale);
       window.clarity?.("event", "page_view");
+      const paywallVariant=paywallExperimentVariant();
+      if(paywallVariant) window.clarity?.("set",PAYWALL_EXPERIMENT,paywallVariant);
       const variant=experimentActive?browserExperimentVariant():undefined;
       if(variant){
         window.clarity?.("set",experimentTag,variant);
@@ -189,11 +198,14 @@ function TrackedAnalytics({
     const onProductEvent = (event: Event) => {
       const detail = (event as CustomEvent<ProductEventDetail>).detail;
       if (!detail?.name) return;
+      const paywallVariant = paywallExperimentVariant();
       const properties = Object.fromEntries(
-        Object.entries(detail.properties ?? {}).filter(([, value]) => value !== undefined),
+        Object.entries({...(paywallVariant ? {paywall_variant: paywallVariant} : {}), ...(detail.properties ?? {})})
+          .filter(([, value]) => value !== undefined),
       );
       if (measurementId) window.gtag?.("event", detail.name, properties);
       if (clarityId) {
+        if (paywallVariant) window.clarity?.("set", PAYWALL_EXPERIMENT, paywallVariant);
         for (const [key, value] of Object.entries(properties)) {
           window.clarity?.("set", `event_${key}`, String(value));
         }

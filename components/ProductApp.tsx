@@ -37,7 +37,7 @@ import {
   withTimeout,
   LoadTimeoutError,
   freeApplicationsLeft,
-  FREE_WEB_APPLICATIONS,
+  freeApplicationsFor,
   loadProfile,
   loadSavedJobs,
   prepareCoverLetter,
@@ -71,6 +71,7 @@ import { trackProductEvent } from "../lib/analytics";
 import { regionalPlans } from "../lib/regional-pricing";
 import { loadPriceRegion, usePriceRegionState } from "../lib/use-price-region";
 import { rememberLocale } from "../lib/locale";
+import { PAYWALL_EXPERIMENT, PAYWALL_EXPERIMENT_COOKIE, paywallVariant } from "../lib/paywall-experiment";
 
 export type ProductView =
   | "jobs"
@@ -99,6 +100,8 @@ type IdentitySnapshot = {
 type PaywallContext = {
   source: "apply" | "application_error" | "free_limit";
   job: Pick<Job, "title" | "company" | "location" | "applyCapability">;
+  /** Free applications the user had (free_limit only): 3, or 5 in the paywall A/B test. */
+  freeLimit?: number;
 };
 const viewFromPath = (pathname: string): ProductView | null => {
   if (pathname === "/app/jobs") return "jobs";
@@ -441,6 +444,18 @@ export default function ProductApp({
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [pro, setPro] = useState(false);
   const [identityLoading, setIdentityLoading] = useState(true);
+  // Paywall A/B test: remember the arm in a cookie so Clarity and GA tag every
+  // page and event with it (components/GoogleAnalytics.tsx).
+  useEffect(() => {
+    if (!user) return;
+    const variant = paywallVariant(user.id, user.created_at);
+    if (variant === "legacy") return;
+    document.cookie = `${PAYWALL_EXPERIMENT_COOKIE}=${variant}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+    const seenKey = `${PAYWALL_EXPERIMENT}:${user.id}`;
+    if (window.sessionStorage.getItem(seenKey)) return;
+    window.sessionStorage.setItem(seenKey, "1");
+    trackProductEvent("paywall_ab_assigned", { paywall_variant: variant });
+  }, [user]);
   const identityPromise = useRef<Promise<IdentitySnapshot> | null>(null);
   const refreshIdentity = useCallback((source = "dashboard") => {
     if (demo) {
@@ -1189,7 +1204,7 @@ function JobsView({
       trackProductEvent("application_submission_finished",{status:result.status,capability:targetJob.applyCapability,free:freeApplication.current});
       if (freeApplication.current) void freeApplicationsLeft().then(left => setNotice(left > 0
         ? localized(locale, `Te ${left === 1 ? "queda 1 postulación gratis" : `quedan ${left} postulaciones gratis`}.`, `You have ${left} free application${left === 1 ? "" : "s"} left.`)
-        : localized(locale, "Has usado tus 3 postulaciones gratis.", "You've used your 3 free applications.")));
+        : localized(locale, "Has usado tus postulaciones gratis.", "You've used your free applications.")));
     } catch (error) {
       const message = error instanceof Error ? error.message : t.notices.applyError;
       if (/Pro|suscripci|pago/i.test(message)) {
@@ -1224,10 +1239,12 @@ function JobsView({
     if (!identity) return;
     // Without a plan, the first applications are free so people see Landeo work before paying.
     if (!identity.pro) {
-      const left = await freeApplicationsLeft(job.id);
+      const freeLimit = freeApplicationsFor(identity.user);
+      const left = freeLimit > 0 ? await freeApplicationsLeft(job.id) : 0;
       if (left <= 0) {
-        trackProductEvent("free_applications_exhausted", { free_limit: FREE_WEB_APPLICATIONS });
-        setPaywall({source:"free_limit",job});
+        trackProductEvent("free_applications_exhausted", { free_limit: freeLimit });
+        // With no free applications (paywall A/B test, free0) the plain plan picker opens.
+        setPaywall(freeLimit > 0 ? {source:"free_limit",job,freeLimit} : {source:"apply",job});
         return;
       }
       freeApplication.current = true;
@@ -2046,7 +2063,7 @@ function Paywall({
 }) {
   const t = dashboardCopy[locale].paywall;
   const es = locale === "es";
-  const {job,source} = context;
+  const {job,source,freeLimit = 3} = context;
   const capability = job.applyCapability;
   // Starter is preselected: every paid signup so far chose it, so it is the lowest-friction default.
   const [selectedPlan, setSelectedPlan] = useState<"starter" | "pro" | "sprint">("starter");
@@ -2190,7 +2207,7 @@ function Paywall({
         </div>
         <div className="plan-picker-main">
           <div className="plan-picker-body">
-            {source === "free_limit" && <p className="overline">{localized(locale,"HAS USADO TUS 3 POSTULACIONES GRATIS","YOU'VE USED YOUR 3 FREE APPLICATIONS")}</p>}
+            {source === "free_limit" && <p className="overline">{localized(locale,`HAS USADO TUS ${freeLimit} POSTULACIONES GRATIS`,`YOU'VE USED YOUR ${freeLimit} FREE APPLICATIONS`)}</p>}
             <h2 id="plan-picker-title">{source === "free_limit" ? localized(locale,"Sigue postulándote: elige un plan","Keep applying: choose a plan") : localized(locale,"Elige cuántas candidaturas","Choose how many applications")}</h2>
             <div className="plan-picker-job">
               <strong>{job.title}</strong>

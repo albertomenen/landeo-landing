@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { paywallVariant } from "../_shared/paywall-experiment.ts";
 import { json } from "../_shared/http.ts";
 import {sendBillingConfirmation} from "../_shared/billing-confirmation.ts";
 
@@ -123,7 +124,7 @@ const LANDEO_PLANS: Record<string, string> = {
  * sessions from other products on this Stripe account are ignored. Never
  * throws: analytics must not make Stripe retry the webhook.
  */
-async function sendGaPurchase(session: any) {
+async function sendGaPurchase(session: any, admin: any, userId?: string | null) {
   try {
     const measurementId = Deno.env.get("GA_MEASUREMENT_ID");
     const apiSecret = Deno.env.get("GA_API_SECRET");
@@ -134,6 +135,12 @@ async function sendGaPurchase(session: any) {
     const value = Number(session.amount_total ?? 0) / 100;
     const currency = String(session.currency ?? "eur").toUpperCase();
     const sessionId = Number(session.metadata?.ga_session_id);
+    // Paywall A/B test arm (free5 / free0 / legacy), so GA can compare purchases.
+    let variant = "unknown";
+    if (userId) {
+      const { data } = await admin.auth.admin.getUserById(userId);
+      if (data?.user) variant = paywallVariant(data.user.id, data.user.created_at);
+    }
     const response = await fetch(
       `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`,
       {
@@ -149,6 +156,7 @@ async function sendGaPurchase(session: any) {
               value,
               currency,
               plan,
+              paywall_variant: variant,
               ...(Number.isFinite(sessionId) && sessionId > 0 ? { session_id: sessionId } : {}),
               engagement_time_msec: 1,
               items: [{ item_id: plan, item_name: LANDEO_PLANS[plan], price: value, quantity: 1 }],
@@ -211,7 +219,7 @@ Deno.serve(async (request) => {
       }
       // checkout.session.completed can arrive unpaid for delayed methods; those send it on async_payment_succeeded.
       if (object.payment_status === "paid" || event.type === "checkout.session.async_payment_succeeded") {
-        await sendGaPurchase(object);
+        await sendGaPurchase(object, admin, userId);
       }
     } else if (
       [
