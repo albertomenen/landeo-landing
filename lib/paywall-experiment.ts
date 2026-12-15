@@ -9,7 +9,7 @@
 // must stay identical: the server enforces what the browser shows.
 export const PAYWALL_EXPERIMENT = "paywall_ab_v1";
 export const PAYWALL_EXPERIMENT_COOKIE = "landeo_paywall_ab_v1";
-export const PAYWALL_EXPERIMENT_START = "2026-12-15T12:30:00Z";
+export const PAYWALL_EXPERIMENT_START = "2026-12-15T12:35:00Z";
 
 export type PaywallVariant = "free5" | "free0" | "legacy";
 
