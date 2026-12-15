@@ -10378,6 +10378,7 @@ h1 em:after {
   text-align: center;
 }
 .pricing-launch-hero h1 {
+  max-width: none;
   margin: 20px 0 26px;
   font-size: clamp(54px, 7vw, 90px);
   line-height: 0.94;
@@ -10517,6 +10518,33 @@ h1 em:after {
   color: var(--green);
   font-size: 8px;
   font-weight: 750;
+}
+.pricing-plan-features {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 22px;
+  padding: 0;
+  list-style: none;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.pricing-plan-features li {
+  display: flex;
+  gap: 7px;
+}
+.pricing-plan-features li span {
+  color: var(--green);
+  font-weight: 900;
+}
+.featured .pricing-plan-features li span {
+  color: var(--lime);
+}
+.pricing-plan-features .pricing-plan-features-lead {
+  color: var(--muted);
+  font-weight: 750;
+}
+.featured .pricing-plan-features .pricing-plan-features-lead {
+  color: #b7c8bf;
 }
 .pricing-plans .PricingActions {
   display: contents;
