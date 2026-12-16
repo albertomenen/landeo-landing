@@ -121,15 +121,24 @@ function locate(row) {
 }
 
 log(`loading active jobs from import batches "${batchPrefix}*"`);
+// Page by id (offset paging slows down as the table grows and hits statement timeouts).
 const rows = [];
-for (let start = 0; ; start += 1000) {
-  const { data, error } = await db.from("jobs")
-    .select("id,source,external_id,company,published_at,created_at,source_url:metadata->>source_url,batch:metadata->>import_batch")
-    .eq("status", "active").like("metadata->>import_batch", `${batchPrefix}%`)
-    .order("id").range(start, start + 999);
+for (let last = null; ;) {
+  let data, error;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let query = db.from("jobs")
+      .select("id,source,external_id,company,published_at,created_at,source_url:metadata->>source_url,batch:metadata->>import_batch")
+      .eq("status", "active").like("metadata->>import_batch", `${batchPrefix}%`)
+      .order("id").limit(1000);
+    if (last) query = query.gt("id", last);
+    ({ data, error } = await query);
+    if (!error) break;
+    await sleep(3000 * (attempt + 1));
+  }
   if (error) throw new Error(`Cannot load jobs: ${error.message}`);
   rows.push(...data);
   if (data.length < 1000) break;
+  last = data.at(-1).id;
 }
 const settled = rows.filter((row) => Date.parse(row.created_at) < Date.now() - MIN_AGE_HOURS * 36e5);
 log(`${rows.length} active, ${settled.length} older than ${MIN_AGE_HOURS}h`);

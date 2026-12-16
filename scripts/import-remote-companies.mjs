@@ -48,6 +48,26 @@ const report = {
 // ---------------------------------------------------------------- helpers
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Reads the whole jobs table page by page, continuing from the last id seen
+// (offset paging slows down as the table grows and hits statement timeouts).
+async function scanJobs(columns, label, onRows, configure = (query) => query) {
+  let last = null;
+  for (;;) {
+    let data, error;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let query = configure(db.from("jobs").select(`id,${columns}`)).order("id").limit(1000);
+      if (last) query = query.gt("id", last);
+      ({ data, error } = await query);
+      if (!error) break;
+      await sleep(3000 * (attempt + 1));
+    }
+    if (error) throw new Error(`Cannot load ${label}: ${error.message}`);
+    onRows(data);
+    if (data.length < 1000) return;
+    last = data.at(-1).id;
+  }
+}
 const USER_AGENT = "Mozilla/5.0 (compatible; LandeoJobsBot/1.0; +https://getlandeo.com)";
 
 async function get(target, { json = true, retries = 2, timeout = 25000, init = {} } = {}) {
@@ -827,9 +847,7 @@ if (tiers.has("discover")) {
   // Employers already in the database whose jobs came through job boards or
   // Adzuna: find their own ATS board and read their remote openings there.
   const counts = new Map(), linked = new Set();
-  for (let start = 0; ; start += 1000) {
-    const { data, error } = await db.from("jobs").select("source,company,website:metadata->>company_website,domain:metadata->>company_domain").order("id").range(start, start + 999);
-    if (error) throw new Error(`Cannot load companies: ${error.message}`);
+  await scanJobs("source,company,website:metadata->>company_website,domain:metadata->>company_domain", "companies", (data) => {
     for (const row of data) {
       const name = clean(row.company);
       const keyName = companyKey(name);
@@ -840,8 +858,7 @@ if (tiers.has("discover")) {
       entry.website ||= row.website || (row.domain ? `https://${row.domain}` : null);
       counts.set(keyName, entry);
     }
-    if (data.length < 1000) break;
-  }
+  });
   const limit = Number(args.get("discover") || 1500);
   const candidates = [...counts.entries()].filter(([keyName]) => !linked.has(keyName))
     .map(([, entry]) => entry).filter((entry) => !/recruit|staffing|talent|jobs|hiring|personal|empleo|confidential|confidencial|anonymous|an[oó]nim/i.test(entry.name))
@@ -920,10 +937,7 @@ async function knownBoardsFromDb() {
     const keyName = `${provider}:${decodeURIComponent(token).toLowerCase()}`;
     if (!boards.has(keyName)) boards.set(keyName, { provider, token: decodeURIComponent(token), company });
   };
-  for (let start = 0; ; start += 1000) {
-    const { data, error } = await db.from("jobs").select("source,company,external_id,u:metadata->>source_url,c:metadata->>canonical_apply_url")
-      .in("source", ["Greenhouse", "Lever", "Ashby", "Empresa"]).order("id").range(start, start + 999);
-    if (error) throw error;
+  await scanJobs("source,company,external_id,u:metadata->>source_url,c:metadata->>canonical_apply_url", "known boards", (data) => {
     for (const row of data) {
       for (const link of [row.u, row.c]) {
         if (!link) continue;
@@ -938,8 +952,7 @@ async function knownBoardsFromDb() {
       if (prefixed) add(prefixed[1], prefixed[2], row.company);
       if (row.source === "Greenhouse") add("greenhouse", row.external_id.split(":")[0], row.company);
     }
-    if (data.length < 1000) break;
-  }
+  }, (query) => query.in("source", ["Greenhouse", "Lever", "Ashby", "Empresa"]));
   return [...boards.values()];
 }
 
@@ -950,18 +963,13 @@ log(`collected ${collected.length} candidate jobs`);
 
 log("loading existing jobs for duplicate checks");
 const existingIds = new Set(), existingPostings = new Set(), existingFingerprints = new Set();
-for (let start = 0; ; start += 1000) {
-  const { data, error } = await db.from("jobs")
-    .select("source,external_id,company,title,u:metadata->>source_url,c:metadata->>canonical_apply_url")
-    .order("id").range(start, start + 999);
-  if (error) throw new Error(`Cannot load existing jobs: ${error.message}`);
+await scanJobs("source,external_id,company,title,u:metadata->>source_url,c:metadata->>canonical_apply_url", "existing jobs", (data) => {
   for (const row of data) {
     existingIds.add(`${row.source}:${row.external_id}`.toLowerCase());
     for (const link of [row.u, row.c]) { const id = link && postingIdentity(link); if (id) existingPostings.add(id); }
     existingFingerprints.add(fingerprint(row.company, row.title));
   }
-  if (data.length < 1000) break;
-}
+});
 log(`existing: ${existingIds.size} jobs`);
 
 // Official boards win over YC pages, which win over aggregators.
