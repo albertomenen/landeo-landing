@@ -5,6 +5,7 @@ import {freeApplicationAllowance,paywallVariant} from "./paywall-experiment";
 import {prioritizeJobsWithRemoteFallback,resolveCountryCode,cityLocationFilter,citySearchTerms,isJobLocationCompatible} from "./job-location";
 import {loadSalaryRates,prioritizeHighSalaryRemote} from "./job-salary-ranking";
 import {trackProductEvent} from "./analytics";
+import {readStoredPromo} from "../components/PromoCapture";
 import {resumeFormat} from "./cv-upload";
 import {onboardingOperation,OnboardingOperationError,reuseUploadedCv,type OnboardingStage} from "./onboarding-operation";
 import {calculateJobMatch,isJobProfessionallyRelevant,isJobWorkAuthorizationCompatible,type MatchProfile} from "./job-match";
@@ -511,6 +512,10 @@ export async function startStripe(action:"checkout"|"portal"="checkout",plan?:"s
   if(action==="checkout"){
     const user=await currentUser();
     if(user){const{data}=await client.from("profiles").select("onboarding_answers").eq("id",user.id).maybeSingle();const answers=data?.onboarding_answers as Record<string,unknown>|null;promotionCode=typeof answers?.promoCode==="string"?answers.promoCode:""}
+    // No code typed in the onboarding: use the one from a campaign link (components/PromoCapture.tsx).
+    // Campaign coupons (LANDEO25) cover Starter and Pro only, and the checkout
+    // function has no retry without the code, so Sprint goes without it.
+    if(!promotionCode&&selectedPlan!=="sprint")promotionCode=readStoredPromo();
   }
   const checkoutBody={action,promotionCode,plan:selectedPlan,locale,returnTo,embedded:action==="checkout",...(action==="checkout"?analyticsIdentifiers():{})};
   // Dev only: on localhost, NEXT_PUBLIC_LOCAL_CHECKOUT_URL points at a local copy of the function that uses Stripe test keys.

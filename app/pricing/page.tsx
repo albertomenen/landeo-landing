@@ -2,6 +2,7 @@ import type {Metadata} from "next";
 import {headers} from "next/headers";
 import {detectLandingLocale} from "../../lib/locale";
 import PricingPage from "./PricingPage";
+import PromoAutoCheckout from "../../components/PromoAutoCheckout";
 import {priceRegion} from "../../lib/regional-pricing";
 import {countryFromHeaders} from "../../lib/geo-country";
 
@@ -16,5 +17,5 @@ export default async function Pricing(){
   const requestHeaders=await headers();
   const locale=detectLandingLocale(requestHeaders);
   const region=priceRegion(countryFromHeaders(requestHeaders));
-  return <PricingPage initialLocale={locale} initialRegion={region}/>;
+  return <><PricingPage initialLocale={locale} initialRegion={region}/><PromoAutoCheckout/></>;
 }
