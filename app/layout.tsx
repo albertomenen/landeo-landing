@@ -6,6 +6,7 @@ import {detectLandingLocale} from "../lib/locale";
 import GoogleAnalytics from "../components/GoogleAnalytics";
 import StripeCheckoutModal from "../components/StripeCheckoutModal";
 import RouteTransition from "../components/RouteTransition";
+import PromoCapture from "../components/PromoCapture";
 import "./globals.css";
 import "./cover-letter.css";
 import "./seo-pages.css";
@@ -27,5 +28,5 @@ export async function generateMetadata():Promise<Metadata>{
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale=detectLandingLocale(await headers());
   const analyticsId=process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID;
-  return <html lang={locale}><head><meta name="msvalidate.01" content="8817032EE0ED5D0365743F3506BDC91B"/></head><body className={geist.variable}>{children}<StripeCheckoutModal/><RouteTransition/><GoogleAnalytics measurementId={analyticsId} clarityId="yi6pc0lycq" locale={locale} experimentActive={experimentEnabled()&&process.env.NODE_ENV!=="development"}/></body></html>;
+  return <html lang={locale}><head><meta name="msvalidate.01" content="8817032EE0ED5D0365743F3506BDC91B"/></head><body className={geist.variable}>{children}<StripeCheckoutModal/><RouteTransition/><PromoCapture/><GoogleAnalytics measurementId={analyticsId} clarityId="yi6pc0lycq" locale={locale} experimentActive={experimentEnabled()&&process.env.NODE_ENV!=="development"}/></body></html>;
 }

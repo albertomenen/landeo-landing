@@ -1,5 +1,6 @@
 "use client";
 
+import { readStoredPromo } from "./PromoCapture";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AnimatePresence,
@@ -759,6 +760,10 @@ export default function Onboarding() {
           try { localStorage.removeItem("landeo-onboarding-draft"); } catch { /* Optional storage. */ }
         }
       }
+      // Code from a campaign link (components/PromoCapture.tsx) fills the
+      // promo step unless the person already typed one.
+      const linkPromo = readStoredPromo();
+      if (linkPromo) setAnswers((a) => (a.promoCode ? a : { ...a, promoCode: linkPromo }));
       setDraftReady(true);
     });
   }, []);
