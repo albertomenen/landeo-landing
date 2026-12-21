@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/http.ts";
 import { hasActiveStripeSubscription } from "../_shared/subscription.ts";
+import { type StripeAccount, stripeAccountForCustomer, stripeSecretKey } from "../_shared/stripe-accounts.ts";
 import {BILLING_POLICY_VERSION,billingPolicyText,stripeNoticeMessage} from "../_shared/billing-policy.ts";
 import {documents} from "../../../lib/legal-documents.ts";
 import {previewPlans} from "../../../lib/onboarding-preview-plans.ts";
@@ -44,11 +45,11 @@ function safeReturnUrl(siteUrl: string, value: unknown, fallback: string) {
   }
 }
 
-async function stripeRequest(path: string, body: URLSearchParams, version?: string) {
+async function stripeRequest(path: string, body: URLSearchParams, version?: string, account: StripeAccount = "current") {
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${required("STRIPE_SECRET_KEY")}`,
+      Authorization: `Bearer ${stripeSecretKey(account)}`,
       "Content-Type": "application/x-www-form-urlencoded",
       ...(version ? { "Stripe-Version": version } : {}),
     },
@@ -158,8 +159,25 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
       .select("stripe_customer_id").eq("user_id", userData.user.id)
       .maybeSingle();
     let customerId = existingCustomer?.stripe_customer_id as string | undefined;
+    // Customers created before the move to the Getlandeo account live in the old one.
+    let customerAccount: StripeAccount | null = "current";
+    if (customerId) {
+      customerAccount = await stripeAccountForCustomer(customerId);
+      // Unknown to both accounts (deleted): start over with a new customer.
+      if (!customerAccount) customerId = undefined;
+    }
+    // A new subscription always goes to the current account. An old-account
+    // customer keeps that customer only to manage what they already pay there.
+    const needsCurrentCustomer = body.action !== "portal" && customerAccount !== "current";
+    if (needsCurrentCustomer && !testMode && await hasActiveStripeSubscription(admin, userData.user.id)) {
+      return json({
+        message: "Ya tienes un plan de Landeo activo.",
+        alreadyActive: true,
+      }, 409);
+    }
 
-    if (!customerId) {
+    if (!customerId || needsCurrentCustomer) {
+      customerAccount = "current";
       const params = new URLSearchParams();
       params.set("email", userData.user.email);
       params.set("metadata[supabase_user_id]", userData.user.id);
@@ -183,7 +201,7 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
       const params = new URLSearchParams();
       params.set("customer", customerId);
       params.set("return_url", safeReturnUrl(siteUrl, body.returnTo, "/app/profile"));
-      const portal = await stripeRequest("/billing_portal/sessions", params);
+      const portal = await stripeRequest("/billing_portal/sessions", params, undefined, customerAccount ?? "current");
       if (!portal.url) throw new Error("Stripe no devolvió la URL del portal.");
       return json({ url: portal.url });
     }

@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { paywallVariant } from "../_shared/paywall-experiment.ts";
 import { json } from "../_shared/http.ts";
 import {sendBillingConfirmation} from "../_shared/billing-confirmation.ts";
+import { type StripeAccount, stripeSecretKey, stripeWebhookSecrets } from "../_shared/stripe-accounts.ts";
 
 const required = (name: string) => {
   const value = Deno.env.get(name);
@@ -24,7 +25,8 @@ function safeEqual(left: string, right: string) {
   return result === 0;
 }
 
-async function verifyStripeSignature(payload: string, header: string) {
+// Returns which account signed the event (Getlandeo or the old shared one), or null.
+async function verifyStripeSignature(payload: string, header: string): Promise<StripeAccount | null> {
   const fields = header.split(",").map((part) => part.trim().split("="));
   const timestamp = fields.find(([key]) => key === "t")?.[1];
   const signatures = fields.filter(([key]) => key === "v1").map(([, value]) =>
@@ -33,31 +35,34 @@ async function verifyStripeSignature(payload: string, header: string) {
   if (
     !timestamp || !signatures.length ||
     Math.abs(Date.now() / 1000 - Number(timestamp)) > 300
-  ) return false;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(required("STRIPE_WEBHOOK_SECRET")),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const digest = hex(
-    await crypto.subtle.sign(
-      "HMAC",
-      key,
-      new TextEncoder().encode(`${timestamp}.${payload}`),
-    ),
-  );
-  return signatures.some((signature) => safeEqual(signature, digest));
+  ) return null;
+  for (const { account, secret } of stripeWebhookSecrets()) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const digest = hex(
+      await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${timestamp}.${payload}`),
+      ),
+    );
+    if (signatures.some((signature) => safeEqual(signature, digest))) return account;
+  }
+  return null;
 }
 
-async function retrieveSubscription(subscriptionId: string) {
+async function retrieveSubscription(subscriptionId: string, account: StripeAccount) {
   const response = await fetch(
     `https://api.stripe.com/v1/subscriptions/${
       encodeURIComponent(subscriptionId)
     }`,
     {
-      headers: { Authorization: `Bearer ${required("STRIPE_SECRET_KEY")}` },
+      headers: { Authorization: `Bearer ${stripeSecretKey(account)}` },
     },
   );
   const payload = await response.json();
@@ -95,6 +100,16 @@ async function syncSubscription(
   if (!userId) {
     throw new Error("No se pudo asociar la suscripción con un usuario.");
   }
+  // One row per user. While old-account subscriptions run out, a late event for
+  // an ended one must not overwrite a different subscription that is still live.
+  const live = (status: unknown) => status === "active" || status === "trialing";
+  const { data: existing } = await admin.from("stripe_subscriptions")
+    .select("stripe_subscription_id,status,current_period_end").eq("user_id", userId).maybeSingle();
+  if (
+    existing && existing.stripe_subscription_id !== subscriptionId &&
+    live(existing.status) && !live(subscription.status) &&
+    (!existing.current_period_end || Date.parse(existing.current_period_end) > Date.now())
+  ) return;
   const item = subscription.items?.data?.[0];
   const periodEnd = subscription.current_period_end ?? item?.current_period_end;
   const { error } = await admin.from("stripe_subscriptions").upsert({
@@ -178,7 +193,8 @@ Deno.serve(async (request) => {
   try {
     const payload = await request.text();
     const signature = request.headers.get("Stripe-Signature") || "";
-    if (!await verifyStripeSignature(payload, signature)) {
+    const account = await verifyStripeSignature(payload, signature);
+    if (!account) {
       return json({ message: "Firma no válida." }, 400);
     }
     const event = JSON.parse(payload) as {
@@ -209,7 +225,7 @@ Deno.serve(async (request) => {
       }
       const subscriptionId = id(object.subscription);
       if (subscriptionId) {
-        const subscription=await retrieveSubscription(subscriptionId);
+        const subscription=await retrieveSubscription(subscriptionId, account);
         await syncSubscription(
           admin,
           subscription,
@@ -234,11 +250,13 @@ Deno.serve(async (request) => {
     } else if (
       ["invoice.paid", "invoice.payment_failed"].includes(event.type)
     ) {
-      const subscriptionId = id(object.subscription);
+      // Newer Stripe API versions (the Getlandeo account's webhook) moved it under parent.
+      const subscriptionId = id(object.subscription) ||
+        id(object.parent?.subscription_details?.subscription);
       if (subscriptionId) {
         await syncSubscription(
           admin,
-          await retrieveSubscription(subscriptionId),
+          await retrieveSubscription(subscriptionId, account),
         );
       }
     }

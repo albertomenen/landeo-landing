@@ -16,9 +16,10 @@ export async function hasActiveStripeSubscription(admin: SupabaseClient, userId:
 }
 
 // Starter subscribers can Auto Apply at most 3 times a day; Pro and Sprint up
-// to 10 (the auto_apply_settings column's ceiling). The old pre-regional
-// Starter price still has live subscribers, so it is listed explicitly.
-const LEGACY_STARTER_PRICE_IDS = ["price_1UBtPfIQH5QsDzFdbIdSQ47W"];
+// to 10 (the auto_apply_settings column's ceiling). Older Starter prices still
+// have live subscribers: the pre-regional one and the regional one on the old
+// shared Stripe account (before the move to the Getlandeo account).
+const LEGACY_STARTER_PRICE_IDS = ["price_1UBtPfIQH5QsDzFdbIdSQ47W", "price_1Ul5INIQH5QsDzFdXd0vKIFo"];
 export const STARTER_DAILY_AUTO_APPLY_CAP = 3;
 
 export async function autoApplyDailyCap(admin: SupabaseClient, userId: string) {

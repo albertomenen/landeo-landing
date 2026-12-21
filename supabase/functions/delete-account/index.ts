@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/http.ts";
+import { hasLegacyStripeAccount, type StripeAccount, stripeSecretKey } from "../_shared/stripe-accounts.ts";
 
 const required = (name: string) => {
   const value = Deno.env.get(name);
@@ -7,15 +8,21 @@ const required = (name: string) => {
   return value;
 };
 
-async function deleteStripeCustomer(customerId: string) {
+// Deleting the customer cancels its subscriptions. Customers from before the move
+// to the Getlandeo account live in the old one, so try that account on a 404.
+async function deleteStripeCustomer(customerId: string, account: StripeAccount = "current"): Promise<void> {
   const response = await fetch(
     `https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}`,
     {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${required("STRIPE_SECRET_KEY")}` },
+      headers: { Authorization: `Bearer ${stripeSecretKey(account)}` },
     },
   );
-  if (response.ok || response.status === 404) return;
+  if (response.ok) return;
+  if (response.status === 404) {
+    if (account === "current" && hasLegacyStripeAccount()) return deleteStripeCustomer(customerId, "legacy");
+    return;
+  }
   const payload = await response.json().catch(() => null) as {
     error?: { message?: string };
   } | null;
