@@ -1,0 +1,44 @@
+name: Close expired remote jobs
+
+# Closes remote jobs imported by scripts/import-remote-companies.mjs once the
+# employer takes them down (see scripts/close-expired-remote-jobs.mjs).
+# Needs the repository secret SUPABASE_SERVICE_ROLE_KEY.
+on:
+  schedule:
+    - cron: "17 4 * * *" # every day at 04:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would be closed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: close-expired-remote-jobs
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://eldzbshnxvvaitgvgzbu.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check secret
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::Add the repository secret SUPABASE_SERVICE_ROLE_KEY (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+      - run: npm ci --no-audit --no-fund
+      - name: Close expired jobs
+        run: node scripts/close-expired-remote-jobs.mjs ${{ inputs.dry_run != true && '--write' || '' }}
