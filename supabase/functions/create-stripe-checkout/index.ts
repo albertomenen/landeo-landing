@@ -45,6 +45,11 @@ function safeReturnUrl(siteUrl: string, value: unknown, fallback: string) {
   }
 }
 
+// Errors whose text is written for the customer. Any other error (Stripe's,
+// Supabase's) is logged and replaced by a generic message, because raw
+// provider errors are technical and can include account IDs.
+class PublicError extends Error {}
+
 async function stripeRequest(path: string, body: URLSearchParams, version?: string, account: StripeAccount = "current") {
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
     method: "POST",
@@ -123,6 +128,7 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
     return json({ message: "Método no permitido." }, 405);
   }
 
+  let responseLocale: "es" | "en" = "es";
   try {
     const body = ((await request.json().catch(() => null)) ?? {}) as {
       action?: "checkout" | "portal";
@@ -135,6 +141,7 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
       gaClientId?: string;
       gaSessionId?: string;
     };
+    responseLocale = body.locale === "en" ? "en" : "es";
     if (body.preview === true) return await previewCheckout(request, body);
     const authorization = request.headers.get("Authorization");
     if (!authorization) return json({ message: "Sesión no válida." }, 401);
@@ -221,7 +228,7 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
     const noticeMessage=stripeNoticeMessage(locale,siteUrl);
     // Record of the checkout and the notice shown. No checkbox is collected, so no consent is claimed.
     const {error:acceptanceError}=await admin.from("billing_acceptances").insert({id:acceptanceId,user_id:userData.user.id,policy_version:BILLING_POLICY_VERSION,locale,plan,terms_accepted:false,immediate_start:false,consent_source:"stripe_notice",consent_text:noticeMessage,policy_snapshot:billingPolicyText(locale),terms_snapshot:termsSnapshot});
-    if(acceptanceError)throw new Error(locale==="es"?"No pudimos guardar la aceptación. No se ha iniciado ningún pago; vuelve a intentarlo.":"We couldn’t record acceptance. No payment has been started; please try again.");
+    if(acceptanceError)throw new PublicError(locale==="es"?"No pudimos guardar la aceptación. No se ha iniciado ningún pago; vuelve a intentarlo.":"We couldn’t record acceptance. No payment has been started; please try again.");
     const params = new URLSearchParams();
     params.set("mode", "subscription");
     params.set("customer", customerId);
@@ -273,6 +280,10 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
         params.set("metadata[ga_session_id]", body.gaSessionId);
       }
     }
+    // The Getlandeo account turns Stripe Managed Payments on by default, which
+    // rejects custom_text and needs a tax code on every product. We charge as
+    // the merchant with Stripe Tax (automatic_tax above), as on the old account.
+    params.set("managed_payments[enabled]", "false");
     params.set("custom_text[submit][message]",noticeMessage);
     params.set("subscription_data[metadata][supabase_user_id]", userData.user.id);
     params.set("subscription_data[metadata][plan]", plan);
@@ -281,13 +292,16 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
     const session = await stripeRequest("/checkout/sessions", params, embedded ? "2025-08-27.basil" : undefined);
     if (embedded ? !session.client_secret : !session.url) throw new Error("Stripe no devolvió la URL de pago.");
     const {error:linkError}=await admin.from("billing_acceptances").update({stripe_checkout_id:session.id}).eq("id",acceptanceId);
-    if(linkError)throw new Error("No pudimos asociar el checkout. No se ha realizado ningún cobro.");
+    if(linkError)throw new PublicError(locale==="es"?"No pudimos asociar el checkout. No se ha realizado ningún cobro.":"We couldn’t link the checkout. You have not been charged.");
     return embedded ? json({ clientSecret: session.client_secret, publishableKey }) : json({ url: session.url });
   } catch (error) {
+    console.error("create-stripe-checkout failed", error);
     return json({
-      message: error instanceof Error
+      message: error instanceof PublicError
         ? error.message
-        : "No pudimos iniciar el pago.",
+        : responseLocale === "en"
+        ? "We couldn’t open the payment. You have not been charged; please try again in a few minutes."
+        : "No pudimos abrir el pago. No se ha realizado ningún cobro; vuelve a intentarlo en unos minutos.",
     }, 500);
   }
 });
