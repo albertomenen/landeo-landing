@@ -3367,7 +3367,7 @@ function SavedView({
       <header className="view-header">
         <div>
           <span className="overline">
-            {localized(locale, "TU LISTA · SUPABASE", "YOUR LIST · SUPABASE")}
+            {localized(locale, "TU LISTA", "YOUR LIST")}
           </span>
           <h1>{localized(locale, "Empleos guardados", "Saved jobs")}</h1>
           <p>
@@ -3623,6 +3623,7 @@ function ProfileView({
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [stripeError, setStripeError] = useState("");
   if (!user)
     return (
       <SignInState
@@ -3776,9 +3777,17 @@ function ProfileView({
               )}
             </h3>
             <button
-              onClick={() =>
-                pro ? startStripe("portal") : startStripe("checkout")
-              }
+              onClick={() => {
+                setStripeError("");
+                // The button says Pro, so open Pro, not the plan last picked elsewhere.
+                (pro ? startStripe("portal") : startStripe("checkout", "pro")).catch((error) =>
+                  setStripeError(
+                    error instanceof Error
+                      ? error.message
+                      : localized(locale, "No se pudo abrir Stripe. Inténtalo de nuevo.", "Stripe could not be opened. Please try again."),
+                  ),
+                );
+              }}
             >
               <span>
                 {pro
@@ -3795,6 +3804,7 @@ function ProfileView({
               </span>
               <b>›</b>
             </button>
+            {stripeError && <p className="form-error" role="alert">{stripeError}</p>}
             <Link href="/support">
               <span>
                 {localized(locale, "Ayuda y soporte", "Help and support")}
@@ -4119,8 +4129,8 @@ function UniversalProfile({
           <span className="overline">
             {localized(
               locale,
-              "PERFIL UNIVERSAL · SUPABASE",
-              "UNIVERSAL PROFILE · SUPABASE",
+              "PERFIL UNIVERSAL",
+              "UNIVERSAL PROFILE",
             )}
           </span>
           <h1>
@@ -4192,12 +4202,12 @@ function UniversalProfile({
                   <label className="profile-file-drop">
                     <span aria-hidden="true">⇧</span>
                     <strong>{localized(locale, "Selecciona tu CV", "Choose your résumé")}</strong>
-                    <small>{localized(locale, "PDF, DOC o DOCX · máximo 8 MB", "PDF, DOC or DOCX · 8 MB maximum")}</small>
+                    <small>{localized(locale, "PDF, DOC o DOCX · máximo 10 MB", "PDF, DOC or DOCX · 10 MB maximum")}</small>
                     <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(event) => setCv(event.target.files?.[0] ?? null)} />
                   </label>
                   <p className={cv || profile?.cvPath ? "profile-file-current ready" : "profile-file-current"}>
                     <b>{cv || profile?.cvPath ? "✓" : "i"}</b>
-                    <span><strong>{cv?.name || profile?.cvPath?.split("/").pop() || localized(locale, "Aún no has subido un CV", "No résumé uploaded yet")}</strong><small>{localized(locale, "Cifrado y privado en Supabase Storage", "Encrypted and private in Supabase Storage")}</small></span>
+                    <span><strong>{cv?.name || profile?.cvPath?.split("/").pop() || localized(locale, "Aún no has subido un CV", "No résumé uploaded yet")}</strong><small>{localized(locale, "Guardado de forma privada", "Stored privately")}</small></span>
                   </p>
                 </div>
               )}

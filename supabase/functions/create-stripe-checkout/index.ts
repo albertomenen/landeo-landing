@@ -284,6 +284,10 @@ Deno.serve(localPreviewEnabled ? { hostname: "127.0.0.1" } : {}, async (request)
     // rejects custom_text and needs a tax code on every product. We charge as
     // the merchant with Stripe Tax (automatic_tax above), as on the old account.
     params.set("managed_payments[enabled]", "false");
+    // Prices carry their own EUR, MXN and COP amounts. Adaptive Pricing would
+    // instead convert to the visitor's currency (USD in the US, with a ~4 %
+    // conversion fee), so the same plan showed different prices per visit.
+    params.set("adaptive_pricing[enabled]", "false");
     params.set("custom_text[submit][message]",noticeMessage);
     params.set("subscription_data[metadata][supabase_user_id]", userData.user.id);
     params.set("subscription_data[metadata][plan]", plan);
