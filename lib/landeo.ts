@@ -176,7 +176,10 @@ async function loadJobsFresh(limit=120,options:JobLoadOptions={},onInitialJobs?:
   const select="id,external_id,source,company,title,summary,location,work_mode,salary_min,salary_max,contract_type,seniority,industry,apply_mode,published_at,metadata,application_capability,application_provider";
   const excludedIds=[...hidden].filter(id=>UUID.test(id)).slice(-150);
   const activeJobs=()=>{
-    const query=client.from("jobs").select(select).eq("status","active");
+    // jobs_feed holds the same active rows as the jobs RLS policy, but lets
+    // Postgres use the trigram indexes for the ilike filters (see the
+    // 20261226110000_jobs_feed_view migration); on jobs they timed out.
+    const query=client.from("jobs_feed").select(select).eq("status","active");
     return excludedIds.length?query.not("id","in",`(${excludedIds.join(",")})`):query;
   };
   const recent=activeJobs().order("published_at",{ascending:false}).limit(Math.min(limit,80));
